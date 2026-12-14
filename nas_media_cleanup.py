@@ -12,6 +12,7 @@ Pipeline. Each step is a subcommand and reads the previous step's output:
   report   list low-rated films for review                           -> low_rated.csv
            (films in a trilogy/box set are held back separately)
   move     move films into <dest>/<Genre>/ (dry-run unless --apply)  -> moves.csv
+  purge    delete the low-rated film folders (dry-run unless --apply) -> purged.csv
 
 Examples:
   uv run nas_media_cleanup.py scan  --source /Volumes/video
@@ -460,6 +461,55 @@ def cmd_move(args) -> None:
     print(f"moved {done} items into {dest_root}")
 
 
+# --------------------------------------------------------------------------- purge
+
+def cmd_purge(args) -> None:
+    workdir = workdir_of(args)
+    rows = list(csv.DictReader((workdir / "low_rated.csv").open()))
+    if not rows:
+        sys.exit("error: low_rated.csv is empty - run report first")
+    if not args.source:
+        sys.exit("error: pass --source (the scan root) so the whole film folder is removed")
+    root = Path(args.source).expanduser()
+    # One low-rated film maps to one unit (its release folder, or a loose file).
+    units = {}
+    for r in rows:
+        video = Path(r["path"])
+        unit = video if video.parent.parent == root else video.parent
+        units.setdefault(str(unit), r)
+    units = dict(sorted(units.items()))
+    unsafe = [u for u in units if root not in Path(u).parents]
+    if unsafe:
+        sys.exit(f"error: refusing to delete outside {root}: {unsafe[:3]}")
+    if not args.apply:
+        print(f"dry run: {len(units)} items would be permanently deleted")
+        for u in list(units)[:20]:
+            print(f"  {u}")
+        if len(units) > 20:
+            print(f"  ... and {len(units) - 20} more")
+        print("re-run with --apply to delete")
+        return
+    audit = []
+    done = 0
+    for u, r in units.items():
+        p = Path(u)
+        if not p.exists():
+            print(f"  skip (missing): {u}", file=sys.stderr)
+            continue
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+        done += 1
+        audit.append({"path": u, "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
+                      "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
+                      "genre": r.get("main_genre", "")})
+        print(f"  deleted {u}")
+    write_csv(workdir / "purged.csv", audit,
+              ["path", "title", "year", "imdb_rating", "rt_rating", "genre"])
+    print(f"deleted {done} items; wrote {workdir / 'purged.csv'}")
+
+
 # ---------------------------------------------------------------------------- cli
 
 def main() -> None:
@@ -495,6 +545,11 @@ def main() -> None:
 
     g = sub.add_parser("summary", help="count films per genre")
     g.set_defaults(func=cmd_summary)
+
+    pg = sub.add_parser("purge", help="permanently delete low-rated films (from low_rated.csv)")
+    pg.add_argument("--source", required=True, help="scan root (to tell loose files from per-film folders)")
+    pg.add_argument("--apply", action="store_true", help="actually delete (default is a dry run)")
+    pg.set_defaults(func=cmd_purge)
 
     args = p.parse_args()
     args.func(args)
