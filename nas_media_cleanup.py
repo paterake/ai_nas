@@ -22,8 +22,8 @@ Examples:
   uv run nas_media_cleanup.py report
   uv run nas_media_cleanup.py tidy --source /Volumes/video                 # dry run
   uv run nas_media_cleanup.py tidy --source /Volumes/video --apply
-  uv run nas_media_cleanup.py move --dest /Volumes/video/Genres            # dry run
-  uv run nas_media_cleanup.py move --dest /Volumes/video/Genres --apply
+  uv run nas_media_cleanup.py move --dest /Volumes/video                   # dry run
+  uv run nas_media_cleanup.py move --dest /Volumes/video --apply
 
 To let the script mount the share itself instead of passing --source, store the
 credentials with secret-set DS_VIDEO_ADMIN_USER / DS_VIDEO_ADMIN_PASS, then pass
@@ -623,7 +623,7 @@ def main() -> None:
     r.set_defaults(func=cmd_report)
 
     m = sub.add_parser("move", help="move films into genre folders")
-    m.add_argument("--dest", required=True, help="destination root, e.g. /Volumes/video/Genres")
+    m.add_argument("--dest", required=True, help="destination root, e.g. /Volumes/video")
     m.add_argument("--source", help="scan root (to tell loose files from per-film folders)")
     m.add_argument("--apply", action="store_true", help="actually move (default is a dry run)")
     m.set_defaults(func=cmd_move)
