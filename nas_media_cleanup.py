@@ -46,7 +46,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".ts", ".mpg", ".mpeg", ".webm"}
+VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".ts", ".mpg", ".mpeg", ".webm", ".divx"}
 OMDB_URL = "https://www.omdbapi.com/"
 
 # OMDb returns HTTP 200 with a JSON error body; only some of these mean the film
@@ -89,15 +89,22 @@ def parse_name(stem: str) -> tuple[str, str | None]:
     m = YEAR_IN_PARENS.search(s)
     if m:
         year, title = m.group(1), s[: m.start()]
+        if not title.strip():  # year leads the name; the title follows it
+            title = s[m.end():]
     else:
         cut, year = len(s), None
         j = JUNK.search(s)
         if j:
             cut = j.start()
-        y = YEAR_ANY.search(s)
-        if y:
-            cut, year = min(cut, y.start()), y.group(1)
+        # Years before the release tags; take the last one as the release year.
+        # A leading number is part of the title (e.g. "1917", "2001 A Space Odyssey").
+        years = [m for m in YEAR_ANY.finditer(s) if m.start() < cut]
+        if years:
+            cut, year = years[-1].start(), years[-1].group(1)
         title = s[:cut]
+        if not title.strip():  # name is only tags; keep whatever leads the name
+            title = s[: j.start()] if j else s
+            year = None
     title = re.sub(r"\s+", " ", title).strip(" -–—_.:[]()")
     return title, year
 
@@ -171,9 +178,13 @@ def cmd_scan(args) -> None:
             skipped += 1
             continue
         title, year = parse_name(p.stem)
-        if not year:  # many releases put the year in the folder, not the file
+        # The folder often carries the title/year the file name omits (e.g. a
+        # file named only "720p-...-ac3.mkv" inside "Race 2 - ... - AC3 [DDR]").
+        if not title or not year:
             ft, fy = parse_name(p.parent.name)
-            if fy and (not title or len(ft) >= len(title)):
+            if not title and ft:
+                title, year = ft, year or fy
+            elif ft and fy and len(ft) >= len(title):
                 title, year = ft, fy
         if not title:
             skipped += 1

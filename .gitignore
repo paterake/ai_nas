@@ -1,2 +1,3 @@
 .nas_cleanup/
 .DS_Store
+__pycache__/
