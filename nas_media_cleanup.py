@@ -11,6 +11,8 @@ Pipeline. Each step is a subcommand and reads the previous step's output:
   enrich   look up IMDb rating, RT % and genre via OMDb               -> films_enriched.csv
   report   list low-rated films for review                           -> low_rated.csv
            (films in a trilogy/box set are held back separately)
+  tidy     strip release junk (.nfo/.txt/samples/promo videos) from each
+           film folder, keeping the film and its subtitles           -> tidy.csv
   move     move films into <dest>/<Genre>/ (dry-run unless --apply)  -> moves.csv
   purge    delete the low-rated film folders (dry-run unless --apply) -> purged.csv
 
@@ -18,6 +20,8 @@ Examples:
   uv run nas_media_cleanup.py scan  --source /Volumes/video
   uv run nas_media_cleanup.py enrich                          # uses $OMDB_API_KEY
   uv run nas_media_cleanup.py report
+  uv run nas_media_cleanup.py tidy --source /Volumes/video                 # dry run
+  uv run nas_media_cleanup.py tidy --source /Volumes/video --apply
   uv run nas_media_cleanup.py move --dest /Volumes/video/Genres            # dry run
   uv run nas_media_cleanup.py move --dest /Volumes/video/Genres --apply
 
@@ -72,6 +76,11 @@ YEAR_IN_PARENS = re.compile(r"\(((?:19|20)\d{2})\)")
 YEAR_ANY = re.compile(r"\b((?:19|20)\d{2})\b")
 # Side-files bundled with a release (watermarks, samples) - not the film itself.
 SKIP_NAMES = re.compile(r"^(?:sample|rarbg(?:\.com)?|trailer|www(?:\.\w+)?|etrg|-+)$", re.I)
+# Non-video side-files a release ships with; never the film, so tidy removes them.
+JUNK_EXTS = {".nfo", ".txt", ".sfv", ".md5", ".url", ".lnk", ".db", ".torrent", ".ini", ".exe"}
+# Subtitles are kept: a subtitle file (any name) or a folder of them.
+SUBTITLE_EXTS = {".srt", ".sub", ".ass", ".ssa", ".vtt", ".idx", ".sup", ".sbv"}
+SUBTITLE_DIRS = re.compile(r"^(?:subs?|subtitles?|subt[ií]tulos)$", re.I)
 
 
 def parse_name(stem: str) -> tuple[str, str | None]:
@@ -510,8 +519,73 @@ def cmd_purge(args) -> None:
     print(f"deleted {done} items; wrote {workdir / 'purged.csv'}")
 
 
-# ---------------------------------------------------------------------------- cli
+# --------------------------------------------------------------------------- tidy
 
+def junk_in(folder: Path) -> list[Path]:
+    """Immediate children of a release folder that are junk (not the film or its subs).
+
+    Kept: the film video itself, subtitle files, and subtitle folders. Removed:
+    side-files (.nfo/.txt/...), sample/promo videos (SKIP_NAMES), and folders
+    named like a sample. Anything else is left alone.
+    """
+    junk = []
+    for p in folder.iterdir():
+        if p.is_dir():
+            if SUBTITLE_DIRS.match(p.name):
+                continue                          # keep subtitles
+            if SKIP_NAMES.match(p.name.strip()):
+                junk.append(p)                    # e.g. a "Sample" folder
+            continue
+        if p.suffix.lower() in SUBTITLE_EXTS:
+            continue                              # keep subtitles
+        if p.suffix.lower() in JUNK_EXTS or SKIP_NAMES.match(p.stem.strip()):
+            junk.append(p)                        # side-file or sample/promo video
+    return junk
+
+
+def cmd_tidy(args) -> None:
+    workdir = workdir_of(args)
+    rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    if not rows:
+        sys.exit("error: films_enriched.csv is empty - run scan first")
+    root = (Path(args.source).expanduser() if args.source
+            else Path(os.path.commonpath([r["path"] for r in rows])))
+    # One film maps to one release folder; a file loose in the root has none.
+    folders = set()
+    for r in rows:
+        video = Path(r["path"])
+        if video.parent.parent != root:
+            folders.add(video.parent)
+    folders = sorted(f for f in folders if f.is_dir())
+    plan = []
+    for folder in folders:
+        for junk in junk_in(folder):
+            plan.append({"path": str(junk), "folder": str(folder),
+                         "kind": "dir" if junk.is_dir() else "file"})
+    out = workdir / "tidy.csv"
+    write_csv(out, plan, ["path", "folder", "kind"])
+    if not args.apply:
+        print(f"dry run: {len(plan)} junk items would be removed from {len(folders)} film folders "
+              f"(wrote {out})\nre-run with --apply to remove")
+        for item in plan[:20]:
+            print(f"  {item['path']}")
+        if len(plan) > 20:
+            print(f"  ... and {len(plan) - 20} more")
+        return
+    done = 0
+    for item in plan:
+        p = Path(item["path"])
+        if not p.exists():
+            continue
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+        done += 1
+    print(f"removed {done} junk items from {len(folders)} film folders; wrote {out}")
+
+
+# ---------------------------------------------------------------------------- cli
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--workdir", default=str(DEFAULT_WORKDIR),
@@ -550,6 +624,11 @@ def main() -> None:
     pg.add_argument("--source", required=True, help="scan root (to tell loose files from per-film folders)")
     pg.add_argument("--apply", action="store_true", help="actually delete (default is a dry run)")
     pg.set_defaults(func=cmd_purge)
+
+    t = sub.add_parser("tidy", help="strip release junk from film folders (keeps the film and its subtitles)")
+    t.add_argument("--source", help="scan root (to tell loose files from per-film folders)")
+    t.add_argument("--apply", action="store_true", help="actually remove junk (default is a dry run)")
+    t.set_defaults(func=cmd_tidy)
 
     args = p.parse_args()
     args.func(args)
