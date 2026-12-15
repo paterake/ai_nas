@@ -10,16 +10,27 @@ Nothing here has been changed yet.
 
 ## Decisions for the operator (before any code)
 
-- [ ] **How a film's genre is chosen.** Right now `main_genre` = the first genre
+- [ ] **How a film's genre is chosen: DECIDED, take the most specific genre.**
+  Operator, 2026-12-15: "when films belong to multipl genres. Take the least
+  generic/broad one. For example a lot of scifi/super hero films will fall into
+  : action, scifi / action, superhero / action, horror etc etc … I think the
+  current approach will put them into action for example when it should go into
+  the more specialised/specific genre". Not covered by Trae's current work: the
+  script still sets `main_genre = genres[0]` in `make_record`.
+  To build: a ranked list from most specific to broadest, e.g. Superhero >
+  Sci-Fi > Horror > Fantasy > Western > War > Musical > Animation > Documentary
+  > Sport > Biography > History > Mystery > Romance > Crime > Thriller > Family >
+  Comedy > Adventure > Drama > Action (agree the exact order with the operator).
+  `main_genre` becomes the highest-ranked genre the film has, whatever the
+  source's order. Choose it in one place, after the genres are mapped onto the
+  IMDb names, so OMDb and TVDB rows follow the same rule. Then re-plan `move`
+  (most films now in `Action/` will move). Background: right now `main_genre` = the first genre
   the source lists. OMDb lists IMDb genres alphabetically (446/557 multi-genre
   OMDb rows are in alphabetical order), so the folders are sorted alphabetically,
   not by what the film is: Action 336, Sci-Fi 10, Fantasy 17. Harry Potter
   (`Adventure, Family, Fantasy`) goes to `Adventure/`, not the `Fantasy/` that
   `backlog.md` expects. Maze Runner goes to `Action/`, not `Sci-Fi/`. TVDB rows
   (376) use TVDB's own genre order, so the rule isn't consistent either.
-  Option: rank genres by priority (e.g. Superhero > Sci-Fi > Fantasy > Horror >
-  Animation > … > Action > Adventure > Drama) and take the highest-ranked genre
-  the film has.
 - [ ] **One genre per series.** 11 series currently have members in different
   genres (Star Wars, Alien, Home Alone, Twilight, Now You See Me, NeverEnding
   Story, Jeepers Creepers, …), so they'd split into `Action/Star Wars` and
