@@ -296,6 +296,37 @@ def omdb_lookup(session, apikey, title, year, cache) -> dict:
     return data
 
 
+def omdb_by_id(session, apikey, imdb_id, cache) -> dict:
+    """Exact OMDb lookup by IMDb id, cached under "id|tt...". Raises OmdbQuotaError."""
+    key = f"id|{imdb_id}"
+    if key in cache and not is_quota_error(cache[key]):
+        return cache[key]
+    data = session.get(OMDB_URL, params={"apikey": apikey, "i": imdb_id, "plot": "short"},
+                       timeout=20).json()
+    if is_quota_error(data):
+        raise OmdbQuotaError(data.get("Error", "quota error"))
+    cache[key] = data
+    return data
+
+
+# A TV episode file (S01E02) or a season folder (Season 1, S01) is not a film.
+TV_FILE = re.compile(r"S\d{1,2}E\d{1,2}", re.I)
+TV_FOLDER = re.compile(r"^(?:season[ ._-]*\d+|s\d{2})$", re.I)
+
+
+def is_tv(path) -> bool:
+    path = Path(path)
+    return bool(TV_FILE.search(path.name)) or any(TV_FOLDER.match(p.name) for p in path.parents)
+
+
+def load_overrides(path: Path) -> dict:
+    """overrides.csv (name,title,year,imdb_id), keyed on a release folder or file name."""
+    if not path.exists():
+        return {}
+    return {(r.get("name") or "").strip(): r for r in csv.DictReader(path.open())
+            if (r.get("name") or "").strip()}
+
+
 def extract(data: dict):
     def clean(v):
         return None if v in (None, "N/A", "") else v
@@ -370,6 +401,28 @@ def reconcile_genres(names) -> list[str]:
     return out
 
 
+# Most specific genre first. A film with several genres goes to the highest-ranked
+# one it has, whatever order its source lists them in; genres not listed here
+# rank after every listed one. Superhero is a separate flag, not part of the rank.
+GENRE_RANK = ["Sci-Fi", "Horror", "Fantasy", "Western", "War", "Musical", "Animation",
+              "Documentary", "Sport", "Biography", "History", "Mystery", "Romance",
+              "Crime", "Thriller", "Family", "Comedy", "Adventure", "Drama", "Action"]
+
+
+def genre_rank(genre: str) -> int:
+    return GENRE_RANK.index(genre) if genre in GENRE_RANK else len(GENRE_RANK)
+
+
+def split_genres(text: str) -> list[str]:
+    return [g.strip() for g in (text or "").split(",") if g.strip()]
+
+
+def pick_genre(genres) -> str:
+    """The most specific genre of the list ('' when empty); ties keep list order."""
+    genres = [g for g in genres if g]
+    return min(genres, key=genre_rank) if genres else ""
+
+
 def make_record(source, title="", year="", imdb_id="", type_="",
                 imdb_rating="", imdb_votes="", rt_rating="", genres=()) -> dict:
     """A normalized lookup record; every value is a string ('' when unknown)."""
@@ -383,7 +436,7 @@ def make_record(source, title="", year="", imdb_id="", type_="",
         "imdb_rating": "" if imdb_rating is None else imdb_rating,
         "imdb_votes": imdb_votes or "",
         "rt_rating": "" if rt_rating is None else rt_rating,
-        "main_genre": genres[0] if genres else "",
+        "main_genre": pick_genre(genres),
         "genres": ", ".join(genres),
     }
 
@@ -482,10 +535,54 @@ def cmd_enrich(args) -> None:
     session = build_session()
     out_rows, lookups = [], 0
     quota_stopped = False
+    overrides = load_overrides(workdir / "overrides.csv")
+    # The franchise/superhero tags come from the `franchise` step, not from here:
+    # carry them over by path so a re-enrich does not wipe them.
+    prior_tags = {}
+    enriched_path = workdir / "films_enriched.csv"
+    if enriched_path.exists():
+        prior_tags = {r["path"]: r for r in csv.DictReader(enriched_path.open())}
+
+    def by_id(imdb_id):
+        """(OMDb record or None, blocked) for an IMDb id; counts against --max-lookups."""
+        nonlocal lookups, quota_stopped
+        ckey = f"id|{imdb_id}"
+        cached = ckey in omdb_cache and not is_quota_error(omdb_cache[ckey])
+        if not cached and (quota_stopped or lookups >= args.max_lookups):
+            return None, True
+        try:
+            data = omdb_by_id(session, apikey, imdb_id, omdb_cache)
+        except OmdbQuotaError as exc:
+            print(f"  quota reached ({exc}); no further OMDb lookups this run", file=sys.stderr)
+            quota_stopped = True
+            return None, True
+        except requests.RequestException as exc:
+            print(f"  omdb id lookup failed: {exc}", file=sys.stderr)
+            return None, False
+        if not cached:
+            lookups += 1
+            save_cache(omdb_path, omdb_cache)
+            time.sleep(args.sleep)
+        return (omdb_record(data) if data.get("Response") != "False" else None), False
+
     for i, row in enumerate(films, 1):
-        title, year = row["title"], row["year"]
+        prior = prior_tags.get(row["path"], {})
+        row["franchise"], row["superhero"] = prior.get("franchise", ""), prior.get("superhero", "")
+        if is_tv(row["path"]):
+            row.update(BLANK_RESULT)
+            row["status"] = "tv"      # episodes are not films: no lookups, never moved
+            out_rows.append(row)
+            continue
+        ov = (overrides.get(Path(row["path"]).parent.name) or overrides.get(row["filename"]) or {})
+        title, year = (ov.get("title") or row["title"]), (ov.get("year") or row["year"])
         result, omdb_blocked, error = None, False, ""
         fallback = None  # first record seen (ladder order), kept when none has a genre
+        if (ov.get("imdb_id") or "").strip():
+            rec, omdb_blocked = by_id(ov["imdb_id"].strip())
+            if rec and rec["main_genre"]:
+                result = rec
+            elif rec:
+                fallback = rec
         # Ladder 1-2: OMDb exact, then the cleaned title.
         tried = [title]
         cleaned = clean_title(title)
@@ -553,6 +650,13 @@ def cmd_enrich(args) -> None:
                     result = rec
                 elif rec and fallback is None:
                     fallback = rec
+        # A TMDB/TVDB match carries no OMDb ratings and its genres can be wrong: look
+        # the film up on OMDb by its IMDb id. On a quota hit it keeps its record and
+        # is retried next run.
+        if result and result.get("imdb_id") and result["source"] != "omdb":
+            rec, _ = by_id(result["imdb_id"])
+            if rec and rec["main_genre"]:
+                result = rec
         # TVDB carries no rating; keep the OMDb rung's rating and votes when the
         # record that supplies the genre lacks them, so a low-rated film is still
         # scored for the purge. The genre-less OMDb stubs carry no rating, so
@@ -582,7 +686,7 @@ def cmd_enrich(args) -> None:
             print(f"  {i}/{len(films)} ({lookups} new OMDb lookups this run)", file=sys.stderr)
     fields = ["path", "filename", "title", "year", "status", "matched_title", "matched_year",
               "imdb_id", "type", "imdb_rating", "imdb_votes", "rt_rating", "main_genre", "genres",
-              "source"]
+              "source", "franchise", "superhero"]
     out = workdir / "films_enriched.csv"
     with out.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
@@ -875,8 +979,118 @@ def cmd_franchise(args) -> None:
 
 # --------------------------------------------------------------------------- move
 
+SERIES_ALIAS = {
+    "star wars anthology": "Star Wars",
+    "bourne franchise": "Bourne",
+    "peter jackson's middle-earth film series": "Middle-earth",
+    "batman in film": "Batman",
+    "teenage mutant ninja turtles in film": "Teenage Mutant Ninja Turtles",
+    "the matrix series": "The Matrix",
+    "three flavours cornetto trilogy": "Cornetto",
+}
+SERIES_SUFFIX = re.compile(r"\s+(?:film series|series|franchise|trilogy|collection)$", re.I)
+
+
+def clean_series(name: str) -> str:
+    """Folder-friendly series name: alias first, then a trailing ' series'-style word."""
+    name = (name or "").strip()
+    key = re.sub(r"[‘’`]", "'", name).lower()
+    if key in SERIES_ALIAS:
+        return SERIES_ALIAS[key]
+    stem = SERIES_SUFFIX.sub("", name).strip()
+    return stem or name
+
+
 def safe_name(name: str) -> str:
-    return re.sub(r"[^\w\- ]+", "", name).strip() or "_Unknown"
+    name = re.sub(r"[^\w\- ]+", "", name.replace("&", " and "))
+    return re.sub(r"\s+", " ", name).strip() or "_Unknown"
+
+
+def wrap_name(video: Path) -> str:
+    """Folder name for a loose file: its stem, dots and underscores read as spaces."""
+    return safe_name(re.sub(r"[._]+", " ", video.stem))
+
+
+def index_rows(rows: list[dict]):
+    """(rows per folder, folders that have a film row somewhere deeper beneath them)."""
+    by_folder: dict[Path, list[dict]] = {}
+    nested: set[Path] = set()
+    for r in rows:
+        folder = Path(r["path"]).parent
+        by_folder.setdefault(folder, []).append(r)
+        nested.update(list(folder.parents))
+    return by_folder, nested
+
+
+def unit_of(video: Path, root: Path, rows_by_folder: dict, nested: set) -> Path:
+    """What moves (or is deleted) with this film: its release folder, else the file.
+
+    The folder is the unit only when it is at least two levels below root (a genre
+    or series folder is never a film), holds no other film (or only rows sharing one
+    IMDb id, i.e. one film split into files) and has no film row deeper beneath it.
+    """
+    folder = video.parent
+    if folder == root or folder.parent == root:
+        return video
+    if folder in nested:
+        return video
+    ids = {(r.get("imdb_id") or "").strip() or r["path"] for r in rows_by_folder.get(folder, [])}
+    if len(ids) > 1:
+        return video
+    return folder
+
+
+def rewrite_paths(csv_path: Path, src: str, dest: str) -> None:
+    """Point rows at a moved item: whole path components only (Alien is not Aliens)."""
+    if not csv_path.exists():
+        return
+    with csv_path.open(newline="") as fh:
+        reader = csv.DictReader(fh)
+        fields = reader.fieldnames or []
+        rows = list(reader)
+    changed = False
+    for r in rows:
+        p = r.get("path") or ""
+        if p == src:
+            r["path"], changed = dest, True
+        elif p.startswith(src + "/"):
+            r["path"], changed = dest + p[len(src):], True
+    if not changed:
+        return
+    tmp = csv_path.with_name(csv_path.name + ".tmp")
+    write_csv(tmp, rows, fields)
+    tmp.replace(csv_path)
+
+
+def series_genres(rows: list[dict]) -> dict[str, str]:
+    """Series name -> the one genre all its members share; only series of 2+ films.
+
+    Counts distinct non-superhero films (by IMDb id, else path). The genre is the
+    members' most common picked genre; a tie goes to the more specific genre.
+    """
+    films: dict[str, dict[str, str]] = {}
+    for r in rows:
+        series = clean_series(r.get("franchise") or "")
+        if not series or (r.get("superhero") or "").strip() == "1" or is_tv(r["path"]):
+            continue
+        films.setdefault(series, {})[(r.get("imdb_id") or "").strip() or r["path"]] = row_genre(r)
+    out = {}
+    for series, members in films.items():
+        if len(members) < 2:
+            continue
+        counts: dict[str, int] = {}
+        for g in members.values():
+            if g:
+                counts[g] = counts.get(g, 0) + 1
+        out[series] = min(counts, key=lambda g: (-counts[g], genre_rank(g))) if counts else ""
+    return out
+
+
+def row_genre(r: dict) -> str:
+    """The folder genre of one row ('' when unresolved): most specific of its genres."""
+    if r.get("status") != "matched":
+        return ""
+    return pick_genre(split_genres(r.get("genres", ""))) or r.get("main_genre", "")
 
 
 def cmd_move(args) -> None:
@@ -884,47 +1098,70 @@ def cmd_move(args) -> None:
     rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
     if not rows:
         sys.exit("error: films_enriched.csv is empty - run scan/enrich first")
+    missing = [c for c in ("franchise", "superhero") if c not in rows[0]]
+    if missing:
+        sys.exit(f"error: films_enriched.csv has no {missing} column - run franchise first")
     root = (Path(args.source).expanduser() if args.source
             else Path(os.path.commonpath([r["path"] for r in rows])))
     dest_root = Path(args.dest).expanduser()
-    # A franchise only earns its own subfolder once several films share it.
-    franchise_counts: dict[str, int] = {}
+    series_genre = series_genres(rows)
+    by_folder, nested = index_rows(rows)
+    franchise_names = set()
     for r in rows:
         fr = (r.get("franchise") or "").strip()
         if fr:
-            franchise_counts[fr] = franchise_counts.get(fr, 0) + 1
-    moves, used = [], set()
+            franchise_names.update({fr.lower(), clean_series(fr).lower(),
+                                    safe_name(fr).lower(), safe_name(clean_series(fr)).lower()})
+
+    # First pass: where each film goes (genre, series), and every folder that is a
+    # destination parent, so none of those can be picked up as a film unit.
+    plan = []
+    dest_parents = {dest_root}
     for r in rows:
-        genre = safe_name(r["main_genre"]) if r["status"] == "matched" and r["main_genre"] else "_Unknown"
         video = Path(r["path"])
-        # A file loose in a top-level folder moves on its own; one inside a
-        # per-film release folder takes the whole folder with it.
-        unit = video if video.parent.parent == root else video.parent
-        franchise = (r.get("franchise") or "").strip()
+        if r.get("status") == "tv" or is_tv(video):
+            continue                                  # episodes are left alone
+        series = clean_series(r.get("franchise") or "")
+        in_series = series in series_genre
+        genre = row_genre(r)
+        if in_series:
+            genre = series_genre[series] or genre
+        genre = safe_name(genre) if genre else "_Unknown"
         if (r.get("superhero") or "").strip() == "1":
-            parent = dest_root / "Superhero"          # every hero film lands together
-        elif franchise and franchise_counts.get(franchise, 0) >= 2:
-            parent = dest_root / genre / safe_name(franchise)
+            parent, series = dest_root / "Superhero", ""
+        elif in_series:
+            parent = dest_root / genre / safe_name(series)
         else:
-            parent = dest_root / genre
-        target = parent / unit.name
+            parent, series = dest_root / genre, ""
+        dest_parents.update([parent, parent.parent])
+        plan.append((r, video, genre, series, parent))
+
+    moves, used, planned_srcs = [], set(), set()
+    for r, video, genre, series, parent in plan:
+        unit = unit_of(video, root, by_folder, nested)
+        if unit != video and (unit.name.lower() in franchise_names or unit in dest_parents):
+            unit = video                              # an old series/genre folder, not a film
+        if str(unit) in planned_srcs:
+            continue                                  # same unit already planned (split film)
+        planned_srcs.add(str(unit))
+        wrap = unit == video
+        base = parent / (wrap_name(video) if wrap else unit.name)
+        target = base / video.name if wrap else base
         if target == unit or unit in target.parents:
-            # Already in place, or the folder is (already) its own franchise
-            # parent - a directory can never be moved inside itself.
+            # Already in place, or the folder is (already) its own destination parent -
+            # a directory can never be moved inside itself.
             continue
         n = 2
-        while str(target) in used or target.exists():
-            stem, suffix = (unit.stem, unit.suffix) if unit.is_file() else (unit.name, "")
-            target = parent / f"{stem} ({n}){suffix}"
+        while str(base) in used or base.exists():
+            stem = wrap_name(video) if wrap else unit.name
+            base = parent / f"{stem} ({n})"
+            target = base / video.name if wrap else base
             n += 1
-        used.add(str(target))
+        used.add(str(base))
         moves.append({"src": str(unit), "dest": str(target), "genre": genre,
-                      "franchise": franchise, "kind": "folder" if unit.is_dir() else "file"})
+                      "franchise": series, "kind": "folder" if not wrap else "file"})
     out = workdir / "moves.csv"
-    with out.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["src", "dest", "genre", "franchise", "kind"])
-        w.writeheader()
-        w.writerows(moves)
+    write_csv(out, moves, ["src", "dest", "genre", "franchise", "kind"])
     folders = sum(1 for m in moves if m["kind"] == "folder")
     if not args.apply:
         print(f"dry run: {len(moves)} moves planned ({folders} folders, "
@@ -939,6 +1176,8 @@ def cmd_move(args) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(dest))
         done += 1
+        for name in ("films.csv", "films_enriched.csv", "low_rated.csv", "low_rated_collections.csv"):
+            rewrite_paths(workdir / name, m["src"], m["dest"])
     print(f"moved {done} items into {dest_root}")
 
 
@@ -952,11 +1191,19 @@ def cmd_purge(args) -> None:
     if not args.source:
         sys.exit("error: pass --source (the scan root) so the whole film folder is removed")
     root = Path(args.source).expanduser()
-    # One low-rated film maps to one unit (its release folder, or a loose file).
+    all_rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    by_folder, nested = index_rows(all_rows)
+    # One low-rated film maps to one unit (its release folder, or the file alone).
     units = {}
     for r in rows:
         video = Path(r["path"])
-        unit = video if video.parent.parent == root else video.parent
+        if r.get("status") == "tv" or is_tv(video):
+            continue
+        unit = unit_of(video, root, by_folder, nested)
+        if unit != video and video.parent.is_dir() and any(
+                f.is_file() and f != video and f.suffix.lower() in VIDEO_EXTS
+                for f in video.parent.rglob("*")):
+            unit = video                              # another video on disk: keep the folder
         units.setdefault(str(unit), r)
     units = dict(sorted(units.items()))
     unsafe = [u for u in units if root not in Path(u).parents]
@@ -1023,11 +1270,15 @@ def cmd_tidy(args) -> None:
     root = (Path(args.source).expanduser() if args.source
             else Path(os.path.commonpath([r["path"] for r in rows])))
     # One film maps to one release folder; a file loose in the root has none.
+    by_folder, nested = index_rows(rows)
     folders = set()
     for r in rows:
         video = Path(r["path"])
-        if video.parent.parent != root:
-            folders.add(video.parent)
+        if r.get("status") == "tv" or is_tv(video):
+            continue
+        unit = unit_of(video, root, by_folder, nested)
+        if unit != video:
+            folders.add(unit)
     folders = sorted(f for f in folders if f.is_dir())
     plan = []
     for folder in folders:

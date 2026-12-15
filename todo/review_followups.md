@@ -6,11 +6,11 @@ through `todo/backlog.md`. Pick these up only after Trae's current task is done:
 re-read `backlog.md` and the script first, because some of this may have moved
 on. The numbers below come from `films_enriched.csv` as it stood on 2026-12-15.
 
-Nothing here has been changed yet.
+Items marked [x] were built on 2026-12-15 (dry-run checked, not yet applied); the rest are open.
 
 ## Decisions for the operator (before any code)
 
-- [ ] **How a film's genre is chosen: DECIDED, take the most specific genre.**
+- [x] **How a film's genre is chosen: DECIDED, take the most specific genre.** Built 2026-12-15: `GENRE_RANK` and `pick_genre`; `move` recomputes from the stored `genres` column. Dry-run checked, not yet applied.
   Operator, 2026-12-15: "when films belong to multipl genres. Take the least
   generic/broad one. For example a lot of scifi/super hero films will fall into
   : action, scifi / action, superhero / action, horror etc etc … I think the
@@ -31,11 +31,11 @@ Nothing here has been changed yet.
   (`Adventure, Family, Fantasy`) goes to `Adventure/`, not the `Fantasy/` that
   `backlog.md` expects. Maze Runner goes to `Action/`, not `Sci-Fi/`. TVDB rows
   (376) use TVDB's own genre order, so the rule isn't consistent either.
-- [ ] **One genre per series.** 11 series currently have members in different
+- [x] **One genre per series.** 11 series currently have members in different
   genres (Star Wars, Alien, Home Alone, Twilight, Now You See Me, NeverEnding
   Story, Jeepers Creepers, …), so they'd split into `Action/Star Wars` and
   `Adventure/Star Wars`. Option: give the whole series its most common genre
-  (or its highest-priority one).
+  (or its highest-priority one). Built 2026-12-15: a series of 2+ films takes its members' most common genre, ties to the more specific one; dry-run checked, not yet applied.
 - [ ] **Plex as the data source?** Plex has already matched every film
   (IMDb/TMDB ids, ratings, genres, collections) with no daily quota. Reading that
   from the Plex API (`/library/sections/<id>/all?includeGuids=1`) could replace
@@ -122,7 +122,7 @@ gaps, not a replacement for the local file.
 
 ## Bugs
 
-- [ ] **A loose file in a series folder is treated as a whole film**
+- [x] **A loose file in a series folder is treated as a whole film** Built 2026-12-15 in `nas_media_cleanup.py`; dry-run checked, not yet applied to the share.
   (`unit = video if video.parent.parent == root else video.parent`, in `cmd_move`,
   `cmd_purge`, `cmd_tidy`). `move` puts a loose file into `Genre/Series/file.mp4`.
   On the next run the unit becomes the whole `Genre/Series/` folder: `move` skips it
@@ -139,11 +139,11 @@ gaps, not a replacement for the local file.
   The same rule turns a video loose at the share root into the unit `root`,
   which would move the whole share. `purge`'s safety check catches that case;
   `move` doesn't.
-- [ ] **The run order in `backlog.md` makes `purge` and `tidy` do nothing after
+- [x] **The run order in `backlog.md` makes `purge` and `tidy` do nothing after
   `move`.** `move --apply` doesn't update the paths in `films_enriched.csv` or
   `low_rated.csv`, so `purge` skips every film as missing and `tidy` finds no
   folders. Fix: run `report → purge → tidy → move`, then re-scan; or have `move`
-  rewrite the paths.
+  rewrite the paths. Built 2026-12-15: `move --apply` rewrites paths in the CSVs (whole path components); not yet run for real.
 - [ ] **Bad OMDb matches stay in the cache.** The new match ranking never runs
   for titles already in `omdb_cache.json`. Still wrong in the data now:
   - `The Amazing Spiderman` → "…2 Webb Cut" (2021)
@@ -169,12 +169,12 @@ gaps, not a replacement for the local file.
   `move` refuse a CSV that has no `franchise`/`superhero` columns.
 - [ ] **`purged.csv` is overwritten on every run.** The record of the first
   round's 212 deletions is gone. Fix: append, with a timestamp.
-- [ ] Series size is counted per video file, so a film split into two files
-  counts as two films.
-- [ ] `safe_name` gives "Fast  Furious" (double space) from "Fast & Furious".
+- [x] Series size is counted per video file, so a film split into two files
+  counts as two films. Built 2026-12-15 (counted by IMDb id).
+- [x] `safe_name` gives "Fast  Furious" (double space) from "Fast & Furious". Built 2026-12-15 in `nas_media_cleanup.py`; dry-run checked, not yet applied to the share.
   Squash spaces, and turn `&` into `and`.
-- [ ] Both Mandalorian seasons (2×8 episodes, `_Unknown/The Mandalorian Season
-  N…`) go through the films pipeline. Move them to a TV share or library.
+- [x] Both Mandalorian seasons (2×8 episodes, `_Unknown/The Mandalorian Season
+  N…`) go through the films pipeline. Move them to a TV share or library. `enrich` now marks episodes (`SxxEyy`, season folders) status `tv`; `move`, `purge`, `tidy` skip them. Moving them to a TV share is still the operator's call.
 
 ## Housekeeping
 
