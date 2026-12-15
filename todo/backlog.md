@@ -114,8 +114,12 @@ and subtitles (issue 10).
 (e.g. `smpl-720p-race2-bluray-x264-ac3.mkv` → title `smpl`).
 
 ### 6. Video extension coverage
-Added `.divx`; other plausible ones still missing: `.vob`, `.iso`, `.rmvb`,
-`.3gp`, `.m2ts`.
+`.divx` was added earlier. Added `.vob`, `.iso`, `.rmvb`, `.mk3d` (operator,
+2026-12-15); `.mkv` was already in. Still missing: `.3gp`, `.m2ts`. `tidy`
+deletes any file whose extension is not in `VIDEO_EXTS` or a subtitle, so add
+new formats here first. A DVD rip's `VIDEO_TS/` holds several `.vob` files,
+which `scan` lists as separate films; `tidy` keeps the `.vob` files but deletes
+the `.ifo`/`.bup` files next to them, so the rip no longer plays as a DVD.
 
 ### 7. Stale SMB mount not detected
 `mount_smb` returns early when `os.path.ismount(mountpoint)` is true, but a

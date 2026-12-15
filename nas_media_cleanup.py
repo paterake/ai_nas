@@ -51,7 +51,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".ts", ".mpg", ".mpeg", ".webm", ".divx"}
+VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".ts", ".mpg", ".mpeg", ".webm", ".divx", ".vob", ".iso", ".rmvb", ".mk3d"}
 OMDB_URL = "https://www.omdbapi.com/"
 
 # OMDb returns HTTP 200 with a JSON error body; only some of these mean the film
