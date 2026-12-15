@@ -179,9 +179,10 @@ year; the answers are cached in `omdb_cache.json`, so the stricter
 off by more than 1, then re-run `enrich`. Also: pass `type=movie` on `t=`, and
 have `purge` refuse a film whose match is in doubt.
 
-### 12. `purged.csv` is overwritten on every run
-The record of the first round's 212 deletions is gone. Fix before the next
-purge: append, with a timestamp.
+### 12. `purged.csv` is overwritten on every run (resolved, 2026-12-15)
+The record of the first round's 212 deletions is gone (one row survives).
+`purge --apply` now appends each deletion as it happens, with a `purged_at`
+timestamp; an older file is upgraded in place, its rows kept.
 
 ### 13. Back up before the next `--apply`
 `setup.md` still lists the Volume 1 ext4 corruption as open, with "back up the

@@ -18,7 +18,8 @@ Pipeline. Each step is a subcommand and reads the previous step's output:
   move      move films into <dest>/<Genre>/<folder> (a franchise shared by
             several films nests under its genre; superhero films land in
             <dest>/Superhero/); dry-run unless --apply                -> moves.csv
-  purge     delete the films still listed in purge.md (dry-run unless --apply) -> purged.csv
+  purge     delete the films still listed in purge.md (dry-run unless --apply)
+            and append each deletion to                                -> purged.csv
 
 Examples:
   uv run nas_media_cleanup.py scan  --source /Volumes/video
@@ -1285,6 +1286,27 @@ def cmd_move(args) -> None:
 
 # --------------------------------------------------------------------------- purge
 
+PURGED_FIELDS = ["purged_at", "path", "title", "year", "imdb_rating", "rt_rating", "genre"]
+
+
+def append_audit(path: Path, row: dict) -> None:
+    """Add one deletion to purged.csv, the permanent record of every purge.
+
+    Written as each film goes, so a run that stops part-way still records what it
+    deleted. A file in the older format (no purged_at) is upgraded in place first,
+    its rows kept with a blank timestamp.
+    """
+    if path.exists():
+        with path.open(newline="") as fh:
+            reader = csv.DictReader(fh)
+            fields, old = reader.fieldnames or [], list(reader)
+        if fields != PURGED_FIELDS:
+            write_csv(path, [{k: r.get(k, "") for k in PURGED_FIELDS} for r in old], PURGED_FIELDS)
+    else:
+        write_csv(path, [], PURGED_FIELDS)
+    with path.open("a", newline="") as fh:
+        csv.DictWriter(fh, fieldnames=PURGED_FIELDS).writerow(row)
+
 def cmd_purge(args) -> None:
     workdir = workdir_of(args)
     if not args.source:
@@ -1334,7 +1356,7 @@ def cmd_purge(args) -> None:
             print(f"  ... and {len(units) - 20} more")
         print("re-run with --apply to delete")
         return
-    audit = []
+    audit_path = workdir / "purged.csv"
     done = 0
     for u, r in units.items():
         p = Path(u)
@@ -1346,13 +1368,13 @@ def cmd_purge(args) -> None:
         else:
             p.unlink()
         done += 1
-        audit.append({"path": u, "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
-                      "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
-                      "genre": r.get("main_genre", "")})
+        append_audit(audit_path, {
+            "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": u,
+            "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
+            "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
+            "genre": r.get("main_genre", "")})
         print(f"  deleted {u}")
-    write_csv(workdir / "purged.csv", audit,
-              ["path", "title", "year", "imdb_rating", "rt_rating", "genre"])
-    print(f"deleted {done} items; wrote {workdir / 'purged.csv'}")
+    print(f"deleted {done} items; appended to {audit_path}")
 
 
 # --------------------------------------------------------------------------- tidy
