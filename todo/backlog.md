@@ -37,7 +37,11 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
   odd ones), e.g. `Fantasy/Harry Potter/…`, `Sci-Fi/Star Wars/…`,
   `Thriller/Bourne/…`.
 - Every other film goes to its most specific genre (`GENRE_RANK`, Action
-  broadest).
+  broadest). Operator, 2026-12-15: "when films belong to multipl genres. Take
+  the least generic/broad one. For example a lot of scifi/super hero films will
+  fall into : action, scifi / action, superhero / action, horror etc etc … I
+  think the current approach will put them into action for example when it
+  should go into the more specialised/specific genre".
 - Superhero films (MCU, DC, Sony's Spider-Man Universe) go to a single
   **top-level** `Superhero/` folder — the one exception to genre nesting
   (keyed on the Wikidata "superhero film" genre, on the film OR its series).
@@ -148,3 +152,103 @@ remount when it is unreachable.
 `cmd_scan` walks with `rglob("*")` + `is_file()`, one stat per file; over a
 latent link this takes ~15–20 min for ~1000 files. Use a directory listing that
 carries entry types (an `os.walk`/scandir walk, or a NAS-side `find`) instead.
+
+### 11. Wrong matches still in the data
+Checked 2026-12-15: 29 rows are suspect (15 matched a TV series, 16 a title more
+than a year off; some overlap). None is in `purge.md`. Clearly wrong, and filed
+in the wrong genre because of it:
+- `007 Goldfinger`, `James Bond Diamonds Are Forever`, `James Bond Die Another
+  Day` → TV commercials
+- `Planes Trains and Automobiles` → a *Con Air* making-of (`Talk-Show/`)
+- `Dont Breathe` → "Deep Dont Breathe City Night" (`Short/`); `Ghandi` →
+  *Kung Fu Ghandi*; `R I P D` → *D R I P.* (both `Short/`)
+- `Mr Nice` → *No More Mr Nice Guy*; `The Godfather Part 2` → a 2018 series
+- `The Super` → an animated series; `Arctic` → *Arctic Circle*; `Freaks`,
+  `Coma`, `Radioactive` → same-named series
+- `Human Capital` (2019) → the 2014 film; `The Girl With The Dragon Tattoo`
+  (2009) → the 2011 remake; `Brothers Keeper` (2013) → a 2017 film
+
+Plausible as they are: miniseries kept as films (Hitler: The Rise of Evil,
+Dune 2000, Tin Man, 37 Days, The Color of Magic, The Vietnam War, Star Wars:
+The Clone Wars, The Flash, Freedom Fighters: The Ray) and release-year drift
+(Solomon Kane, The NeverEnding Story III, Blade Runner Final Cut).
+Cause: the OMDb `t=` lookup passes no `type=movie` and retries without the
+year; the answers are cached in `omdb_cache.json`, so the stricter
+`best_search_hit` never reaches them. Fix: an `overrides.csv` row per film
+(Next round 3), or drop cache entries whose type is not `movie` or whose year is
+off by more than 1, then re-run `enrich`. Also: pass `type=movie` on `t=`, and
+have `purge` refuse a film whose match is in doubt.
+
+### 12. `purged.csv` is overwritten on every run
+The record of the first round's 212 deletions is gone. Fix before the next
+purge: append, with a timestamp.
+
+### 13. Back up before the next `--apply`
+`setup.md` still lists the Volume 1 ext4 corruption as open, with "back up the
+data" as step 1. Also open: purge to a holding folder instead of deleting, or
+confirm the share's `#recycle` bin is on.
+
+### 14. `franchise` writes the CSV after a Wikidata error
+On a fetch error it prints a warning and still writes blank
+`franchise`/`superhero` fields for unfetched ids, so a later `move` pulls those
+films out of their series folders and `Superhero/`. (`move` already refuses a
+CSV that has no such columns.) Fix: stop on a fetch error.
+
+### 15. TVDB and TMDB lookups are weak (low priority)
+TVDB takes `hits[0]`, and a failed login (empty token → 401) or bad key is
+cached as `{}` = not found for good; TMDB has the same caching flaw. No row
+uses either today (all 1024 come from OMDb), so this matters only for new films.
+
+## Decisions for the operator (open)
+
+- **Plex as the data source?** Plex has already matched every film (IMDb/TMDB
+  ids, ratings, genres, collections) with no daily quota. Reading it from the
+  Plex API (`/library/sections/<id>/all?includeGuids=1`) could replace OMDb and
+  TVDB, the main source of wrong matches (issue 11). Wikidata stays for the
+  superhero flag; genre folders stay for the Samsung TV's DLNA browsing.
+- **Work from the release folders, not the video files** (operator,
+  2026-12-15: "the folder names generally are sufficient without needing to
+  drill into the folder itself onto the mp4/video file"). `scan` would list film
+  folders and parse title/year from the folder name, using the file name only
+  for a video loose in a genre or series folder. Faster over SMB (issue 8), the
+  folder is the unit everywhere, and samples/extras are never counted as films
+  (issue 5). Still to handle: a folder with several films or a TV season (flag
+  for review), a folder name with only tags (fall back to the file name), and
+  telling a series folder (holds subfolders) from a release folder (holds a
+  video).
+- **Rename folders to `Title (Year)`?** Better Plex matching, readable folders.
+
+## Target design: one local record per film (decided, partly built)
+
+Operator, 2026-12-15: "this is a one off activity - we dont need to keep
+querying these movie databases once we have built a local cache against the
+films we have right - and also captured things like their idmb/rotten tomoatoe
+or any other movie rating?" Then "yes add it to the todo".
+- Done: gaps filled once (TVDB-only rows re-looked-up on OMDb by IMDb id; all
+  1024 matched), manual fixes live in `overrides.csv`, and `enrich` queries
+  online only for films not in the cache.
+- Open: build one local file keyed by IMDb id (e.g.
+  `~/Documents/__ai/ai_nas/library.json`) holding per film the path(s),
+  title/year, IMDb rating and votes, Rotten Tomatoes, Metacritic, each source's
+  genres and the chosen genre, series and superhero flag, match source, and a
+  manual override field (genre, series, keep/purge, match). Have `report`,
+  `purge` and `move` read only that file, with `move`/`purge --apply` updating
+  it; a re-scan only adds new folders and keeps existing films matched to their
+  record by path; look a film up online only when it has no record or on a refresh flag.
+  The caches are keyed on parsed `title|year`, so renaming a folder or changing
+  the parser misses them; keying on IMDb id fixes that.
+
+## Housekeeping
+
+- The script mounts the share with the `DS_VIDEO_ADMIN_*` account. Use a
+  non-admin DSM user with read/write on `video` only.
+- `README.md` should mention the script, `purge.md` and `todo/`; `setup.md`
+  should record the Plex library settings (including whether automatic
+  collections is on).
+
+Done from the 2026-12-15 code review (folded in from `review_followups.md`):
+most-specific genre (`GENRE_RANK`), one genre per series, the loose-file unit
+bug (`unit_of`), `move` rewriting CSV paths, series size counted by IMDb id,
+`safe_name` (`&` → `and`), episodes marked `tv` (The Mandalorian since
+deleted), `scan` replacing the one-off walk, the stale `moves.csv` re-planned,
+and the stricter `best_search_hit`.
