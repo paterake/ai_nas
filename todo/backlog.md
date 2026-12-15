@@ -113,13 +113,20 @@ and subtitles (issue 10).
 `smpl-…` and `sample/` subfolder contents slip through and get scanned as films
 (e.g. `smpl-720p-race2-bluray-x264-ac3.mkv` → title `smpl`).
 
-### 6. Video extension coverage
-`.divx` was added earlier. Added `.vob`, `.iso`, `.rmvb`, `.mk3d` (operator,
-2026-12-15); `.mkv` was already in. Still missing: `.3gp`, `.m2ts`. `tidy`
-deletes any file whose extension is not in `VIDEO_EXTS` or a subtitle, so add
-new formats here first. A DVD rip's `VIDEO_TS/` holds several `.vob` files,
-which `scan` lists as separate films; `tidy` keeps the `.vob` files but deletes
-the `.ifo`/`.bup` files next to them, so the rip no longer plays as a DVD.
+### 6. Video extension coverage (resolved)
+`.divx` was added earlier. Added `.vob`, `.iso`, `.rmvb`, `.mk3d`, `.3gp`,
+`.m2ts` (operator, 2026-12-15); `.mkv` was already in. `tidy` deletes any file
+whose extension is not in `VIDEO_EXTS` or a subtitle, so add new formats here
+first. Disc rips: a DVD's `VIDEO_TS/` holds several `.vob` files and a
+Blu-ray's `BDMV/STREAM/` several `.m2ts` files, which `scan` lists as separate
+films. `tidy` cleans each film's unit folder (`unit_of`). Generic names such as
+`VTS_01_1` usually get different lookups, so each file is its own unit and
+`tidy` leaves the rip alone. But when the folder holding the `.vob` files
+(`VIDEO_TS/`, or the film folder for loose files) is the unit, because it has
+one video row or all its rows share one IMDb id, `tidy` deletes the non-video
+files beside them (`.ifo`/`.bup`, or `.bdmv`/`.clpi`/`.mpls` when loose), and
+the rip no longer plays as a disc. `BDMV/STREAM/` as a unit loses nothing: the
+Blu-ray metadata is in sibling folders.
 
 ### 7. Stale SMB mount not detected
 `mount_smb` returns early when `os.path.ismount(mountpoint)` is true, but a
