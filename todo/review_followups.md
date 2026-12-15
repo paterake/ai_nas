@@ -68,6 +68,58 @@ Nothing here has been changed yet.
 - [ ] **Back up before the next `--apply`.** `setup.md` still lists the Volume 1
   ext4 corruption as open, with "back up the data" as step 1.
 
+## Target design: a single local record per film (DECIDED)
+
+Operator, 2026-12-15: "this is a one off activity - we dont need to keep
+querying these movie databases once we have built a local cache against the
+films we have right - and also captured things like their idmb/rotten tomoatoe
+or any other movie rating?" Then "yes add it to the todo".
+
+Goal: one round to fill the gaps, then one local file is the only source for
+`report`, `purge`, the genre choice and `move`. No online lookups after that,
+except for a film added later or a deliberate refresh.
+
+Where things stood on 2026-12-15 (`films_enriched.csv` and the caches):
+- 980/1050 matched. 604 via OMDb: 574 have an IMDb rating, 523 an RT rating.
+  376 via TVDB: no ratings at all (TVDB has none), but every one has an IMDb id.
+- 45 deferred (OMDb quota), 25 not_found.
+- `omdb_cache.json` holds the full OMDb answer (IMDb 772, Rotten Tomatoes 716,
+  Metacritic 651 rating entries). Wikidata is queried only for the series,
+  studio and superhero flag, not genres.
+- The OMDb, TMDB and TVDB caches are keyed on the parsed `title|year` (the
+  Wikidata cache is keyed on IMDb id), so renaming a folder or changing the
+  parser misses those caches and triggers a fresh online lookup, and wrong
+  matches stay cached.
+
+Steps:
+- [ ] **Fill the gaps, once.**
+  - Look up the 376 TVDB-only films on OMDb by IMDb id (`i=tt…`). An id lookup
+    is exact and fits in one day's quota.
+  - Re-run the 45 deferred and the 25 not_found films.
+  - Correct the known wrong matches.
+  - Put whatever still fails in a manual list.
+- [ ] **Build the local file**, keyed by IMDb id (a manual key for a film
+  without one). It should be JSON or CSV in the dataplane, e.g.
+  `~/Documents/__ai/ai_nas/library.json`. Per film:
+  - the folder path(s);
+  - the title and year;
+  - IMDb rating and votes, Rotten Tomatoes, Metacritic;
+  - each source's genre list, and the chosen genre (the most-specific-genre
+    rule above);
+  - the series and superhero flag;
+  - the match source;
+  - a manual override field (genre, series, keep/purge, match).
+- [ ] **Have the later steps read only this file.** `report`, `purge`, the
+  genre choice and `move` read it. `move --apply` (and `purge --apply`) update
+  its paths, so the run-order bug below goes away. A re-scan only adds new
+  folders and keeps existing films matched to their record by path.
+- [ ] **Lookups only on request.** Look a film up online only when it has no
+  record, or when a refresh flag is passed.
+
+Ties in with: working from folders (decisions above); the wrong-match cache
+bug; the run-order bug. The Plex option above is another way to fill the
+gaps, not a replacement for the local file.
+
 ## Bugs
 
 - [ ] **A loose file in a series folder is treated as a whole film**
