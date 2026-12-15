@@ -986,7 +986,18 @@ SERIES_ALIAS = {
     "batman in film": "Batman",
     "teenage mutant ninja turtles in film": "Teenage Mutant Ninja Turtles",
     "the matrix series": "The Matrix",
-    "three flavours cornetto trilogy": "Cornetto",
+    "three flavours cornetto trilogy": "Cornetto Trilogy",
+    "the divergent series": "Divergent",
+}
+# Series whose members' genre vote lands somewhere odd (e.g. most Star Wars
+# films list "Action, Adventure, Fantasy"); the series goes here instead.
+SERIES_GENRE = {
+    "Star Wars": "Sci-Fi",
+    "Dune": "Sci-Fi",
+    "Hercule Poirot": "Mystery",
+    "Home Alone": "Comedy",
+    "Bourne": "Thriller",
+    "Cornetto Trilogy": "Comedy",
 }
 SERIES_SUFFIX = re.compile(r"\s+(?:film series|series|franchise|trilogy|collection)$", re.I)
 
@@ -1067,6 +1078,7 @@ def series_genres(rows: list[dict]) -> dict[str, str]:
 
     Counts distinct non-superhero films (by IMDb id, else path). The genre is the
     members' most common picked genre; a tie goes to the more specific genre.
+    SERIES_GENRE pins the genre for a series whose vote lands somewhere odd.
     """
     films: dict[str, dict[str, str]] = {}
     for r in rows:
@@ -1083,6 +1095,7 @@ def series_genres(rows: list[dict]) -> dict[str, str]:
             if g:
                 counts[g] = counts.get(g, 0) + 1
         out[series] = min(counts, key=lambda g: (-counts[g], genre_rank(g))) if counts else ""
+        out[series] = SERIES_GENRE.get(series, out[series])
     return out
 
 
