@@ -7,16 +7,19 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 
 ## Current state (2026-12-15, after the re-org)
 
-- Film folders tidied: release junk stripped, film + subtitles kept.
+- Film folders hold only video and subtitle files (issue 10; `tidy` dry run plans 0).
 - 212 low-rated films purged (~398 GB) in an earlier round.
-- **1025 films, all matched** with OMDb genres and ratings (TVDB-only rows were
-  re-looked-up on OMDb by IMDb id; messy names fixed via 37 rows in
+- **1024 films, all matched** with OMDb genres and ratings (TVDB-only rows were
+  re-looked-up on OMDb by IMDb id; messy names fixed via 38 rows in
   `~/Documents/__ai/ai_nas/overrides.csv`). `films.csv` comes from `scan`.
 - Re-org applied: each film sits in its **most specific genre** (`GENRE_RANK`,
   Action ranked broadest), each series in one `<Genre>/<Series>/` folder
   (`SERIES_ALIAS` names, `SERIES_GENRE` pins, e.g. `Sci-Fi/Star Wars` with all
   12 incl. Rogue One, Solo, The Clone Wars), superhero films in `Superhero/`.
   `_Unknown` is empty; a fresh `move` dry run plans 0 moves.
+- Ready Or Not Here I Come (2026) was mismatched to a 1985 Reality-TV title;
+  an override (tt33978029, "Ready or Not 2: Here I Come") moved it to
+  `Horror/`, and the emptied `Reality-TV/` folder was removed.
 - The Mandalorian was deleted at the operator's request (no other TV on the share).
 - Alien and Predator stay separate series folders (operator decision).
 
@@ -82,8 +85,8 @@ encode of the film already held in
 differed at char 85520385 on both reads — not byte-identical). Deleted the
 loose copy; the folder copy (with its `.srt` + cover) is kept.
 
-### 10. Strip everything but video + subtitles (in progress, 2026-12-15)
-Operator: "drop all the none essential files, like the txt, and jpg files ,
+### 10. Strip everything but video + subtitles (resolved, 2026-12-15)
+Operator: "drop all the none essential files, like the txt, and jpg files,
 leaving the mp4/movie files and the subtitle files". `junk_in` in
 `nas_media_cleanup.py` keeps only video files (not samples), subtitle
 files/folders and sub-folders that still hold a video or subtitle. A subtitle
@@ -93,17 +96,17 @@ is known by extension or, failing that, by SRT cue timing in its first 1 KB:
 `.DS_Store` and one saved HTML page (Train to Busan, a failed subtitle
 download); the 34 `Other/`/`Poster/` dirs held only `.txt` and one `.jpg`.
 `tidy --source ~/mnt/video` dry run: 614 items from 1021 folders, 0 video or
-subtitle files. Next: `tidy --apply`. Supersedes issue 4.
+subtitle files. Applied: 614 removed, exactly the reviewed plan; a fresh dry run
+plans 0. Film folders now hold only video and subtitle files. Supersedes issue 4.
 
 ### 3. Titles not found on OMDb (resolved)
 All matched; messy names are fixed per film with a row in `overrides.csv` (see
 Next round 3). A colon/article-normalised retry is still possible if new films
 miss.
 
-### 4. `tidy` keeps non-video side files
-`tidy` strips `.nfo/.txt/.exe` and promo videos but keeps images and folders:
-cover art (`WWW.YTS.TO.jpg`, `*.gif`), `screens/`, `Other/`. The stated intent
-was "one file per folder" — decide whether to also strip images/screens.
+### 4. `tidy` keeps non-video side files (resolved by issue 10)
+Decided: strip images and non-media folders too; `tidy` now keeps only video
+and subtitles (issue 10).
 
 ### 5. `sample` detection is exact-named only
 `SKIP_NAMES` matches only `sample` (and rarbg/trailer/www/etrg). Variants like
