@@ -10,7 +10,7 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 - Film folders hold only video and subtitle files (issue 10; `tidy` dry run plans 0).
 - 212 low-rated films purged (~398 GB) in an earlier round.
 - **1024 films, all matched** with OMDb genres and ratings (TVDB-only rows were
-  re-looked-up on OMDb by IMDb id; messy names fixed via 38 rows in
+  re-looked-up on OMDb by IMDb id; messy names fixed via 45 rows in
   `~/Documents/__ai/ai_nas/overrides.csv`). `films.csv` comes from `scan`.
 - Re-org applied: each film sits in its **most specific genre** (`GENRE_RANK`,
   Action ranked broadest), each series in one `<Genre>/<Series>/` folder
@@ -20,6 +20,11 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 - Ready Or Not Here I Come (2026) was mismatched to a 1985 Reality-TV title;
   an override (tt33978029, "Ready or Not 2: Here I Come") moved it to
   `Horror/`, and the emptied `Reality-TV/` folder was removed.
+- Split (2016 folder) was matched to a 2016 romance (IMDb 2.9, `Sport/`); an
+  override (tt4972582, Shyamalan's Split) moved it to `Horror/`. Halloween
+  (4 films) and Riddick (2) had no Wikidata series; overrides set the
+  franchise, so they sit in `Horror/Halloween/` and `Sci-Fi/Riddick/` and are
+  spared by the purge.
 - The Mandalorian was deleted at the operator's request (no other TV on the share).
 - Alien and Predator stay separate series folders (operator decision).
 
@@ -38,6 +43,8 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
   (keyed on the Wikidata "superhero film" genre, on the film OR its series).
 - The rating purge **spares every collection/franchise member**, even a lone
   one — deliberate sets are never split.
+- A film is low-rated at IMDb <= 5 or Rotten Tomatoes < 60%, but **IMDb >= 7
+  always keeps it** (`IMDB_KEEP`; operator, 2026-12-15: "keep imdb 7+").
 - Franchise data: Wikidata SPARQL `P179` (part of the series), keyed on the
   IMDb id, no API key (the `franchise` subcommand; cache
   `wikidata_franchise_cache.json`). TMDB is not used — its signup was refused.
@@ -54,8 +61,11 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
    `--apply`). Always `scan` first: `enrich` rebuilds rows from `films.csv`, so
    stale paths there make `move` skip films. Look-ups are cached, so a re-run
    queries only new films.
-2. Purge round (not run since the re-org): `report`, review `low_rated.csv`,
-   then `purge --source ~/mnt/video` (dry run, then `--apply`).
+2. Purge round (not run since the re-org): `report` writes `purge.md` in this
+   repo (operator, 2026-12-15: "make it a simple easy to read .md file i can
+   edit"); delete a line to keep that film. Then `purge --source ~/mnt/video`
+   (dry run, then `--apply`) deletes only the films still listed. `move` keeps
+   its paths current; a path no longer on disk stops the purge.
 3. A film placed wrongly: add a row to `overrides.csv` (title/year, imdb_id, or
    franchise), then re-run steps from `enrich`.
 

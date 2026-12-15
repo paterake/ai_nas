@@ -11,14 +11,14 @@ Pipeline. Each step is a subcommand and reads the previous step's output:
   enrich    resolve identity, ratings and genre via OMDb, then TMDB/TVDB -> films_enriched.csv
   franchise tag each film with its Wikidata film-series franchise and
             superhero flag, keyed on its IMDb id, via its own cache -> films_enriched.csv
-  report    list low-rated films for review                           -> low_rated.csv
+  report    list low-rated films for review    -> purge.md (in this repo) + low_rated.csv
             (films in a trilogy/box set are held back separately)
-  tidy      strip release junk (.nfo/.txt/samples/promo videos) from each
-            film folder, keeping the film and its subtitles           -> tidy.csv
+  tidy      strip everything but video and subtitle files from each
+            film folder                                               -> tidy.csv
   move      move films into <dest>/<Genre>/<folder> (a franchise shared by
             several films nests under its genre; superhero films land in
             <dest>/Superhero/); dry-run unless --apply                -> moves.csv
-  purge     delete the low-rated film folders (dry-run unless --apply) -> purged.csv
+  purge     delete the films still listed in purge.md (dry-run unless --apply) -> purged.csv
 
 Examples:
   uv run nas_media_cleanup.py scan  --source /Volumes/video
@@ -699,8 +699,83 @@ def cmd_enrich(args) -> None:
 
 # ------------------------------------------------------------------------- report
 
+# The purge list lives in this repo, as Markdown the operator edits: a film whose
+# line is deleted is kept. Each line ends with the film's path in backticks,
+# relative to the root named in the header; purge reads only those paths.
+PURGE_LIST = Path(__file__).resolve().parent / "purge.md"
+PURGE_ROOT = re.compile(r"^Paths are relative to `([^`]+)`")
+PURGE_ITEM = re.compile(r"^\s*[-*+]\s.*`([^`]+)`\s*$")
+
+
+def home_short(p: Path) -> str:
+    """p with the home folder written as ~ (keeps the user's name out of the list)."""
+    try:
+        return "~/" + str(p.relative_to(Path.home()))
+    except ValueError:
+        return str(p)
+
+
+def write_purge_list(path: Path, rows: list[dict], root: Path) -> None:
+    """Write the drop candidates as an editable Markdown list grouped by genre."""
+    by_genre: dict[str, list[dict]] = {}
+    for r in rows:
+        by_genre.setdefault(r.get("main_genre") or "Other", []).append(r)
+    lines = ["# Purge list", "",
+             "Films `purge` will permanently delete. **Delete a line to keep that film.**",
+             "Re-running `report` rewrites this file: commit your edits first, then",
+             "`git diff` shows any film that came back.", "",
+             f"Paths are relative to `{home_short(root)}`.", "",
+             "Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--apply`.",
+             "", f"{len(rows)} films.", ""]
+    for genre in sorted(by_genre):
+        films = sorted(by_genre[genre], key=lambda r: ((r.get("matched_title") or r["title"]).lower(),
+                                                       r.get("matched_year") or ""))
+        lines += [f"## {genre} ({len(films)})", ""]
+        for r in films:
+            rt = f"{r['rt_rating']}%" if r.get("rt_rating") else "-"
+            rel = Path(r["path"]).relative_to(root)
+            lines.append(f"- {r.get('matched_title') or r['title']} ({r.get('matched_year') or r['year']})"
+                         f" — IMDb {r.get('imdb_rating') or '-'}, RT {rt} — `{rel}`")
+        lines.append("")
+    path.write_text("\n".join(lines))
+
+
+def read_purge_list(path: Path) -> tuple[Path | None, list[str]]:
+    """(root from the header, relative paths of the films still listed)."""
+    root, rels = None, []
+    for line in path.read_text().splitlines():
+        if m := PURGE_ROOT.match(line):
+            root = Path(m.group(1)).expanduser()
+        elif m := PURGE_ITEM.match(line):
+            rels.append(m.group(1))
+    return root, rels
+
+
+def rewrite_purge_list(path: Path, src: str, dest: str) -> None:
+    """Point purge.md at a moved item, as rewrite_paths does for the CSVs."""
+    if not path.exists():
+        return
+    root, _ = read_purge_list(path)
+    if root is None:
+        return
+    try:
+        rs, rd = str(Path(src).relative_to(root)), str(Path(dest).relative_to(root))
+    except ValueError:
+        return
+    text = path.read_text()
+    new = text.replace(f"`{rs}`", f"`{rd}`").replace(f"`{rs}/", f"`{rd}/")
+    if new != text:
+        path.write_text(new)
+
+
+# IMDb at or above this keeps a film whatever its Rotten Tomatoes score.
+IMDB_KEEP = 7.0
+
+
 def is_low(imdb: str, rt: str) -> bool:
     try:
+        if imdb and float(imdb) >= IMDB_KEEP:
+            return False
         if imdb and float(imdb) <= 5.0:
             return True
     except ValueError:
@@ -789,11 +864,13 @@ def cmd_report(args) -> None:
     held = [r for r in low if r["collection"]]
     write_csv(workdir / "low_rated.csv", drop, fields)
     write_csv(workdir / "low_rated_collections.csv", held, fields)
+    root = Path(os.path.commonpath([r["path"] for r in rows]))
+    write_purge_list(PURGE_LIST, drop, root)
     unmatched = [r for r in rows if r["status"] == "not_found"]
     # A provider matched the film but had no genre for it, so it stays in _Unknown/.
     # Surface it here too, or a resolved-but-genre-less film is invisible everywhere.
     no_genre = [r for r in rows if r["status"] == "no_genre"]
-    print(f"{len(drop)} low-rated films to review (IMDb <= 5 or RT < 60%) -> {workdir / 'low_rated.csv'}")
+    print(f"{len(drop)} low-rated films to review (IMDb <= 5 or RT < 60%, unless IMDb >= 7) -> {PURGE_LIST}")
     print(f"{len(held)} low-rated films held back as part of a collection "
           f"-> {workdir / 'low_rated_collections.csv'}")
     print(f"{len(unmatched)} films not found on OMDb, {len(no_genre)} matched without a genre")
@@ -1202,6 +1279,7 @@ def cmd_move(args) -> None:
         done += 1
         for name in ("films.csv", "films_enriched.csv", "low_rated.csv", "low_rated_collections.csv"):
             rewrite_paths(workdir / name, m["src"], m["dest"])
+        rewrite_purge_list(PURGE_LIST, m["src"], m["dest"])
     print(f"moved {done} items into {dest_root}")
 
 
@@ -1209,13 +1287,28 @@ def cmd_move(args) -> None:
 
 def cmd_purge(args) -> None:
     workdir = workdir_of(args)
-    rows = list(csv.DictReader((workdir / "low_rated.csv").open()))
-    if not rows:
-        sys.exit("error: low_rated.csv is empty - run report first")
     if not args.source:
         sys.exit("error: pass --source (the scan root) so the whole film folder is removed")
     root = Path(args.source).expanduser()
+    if not PURGE_LIST.exists():
+        sys.exit(f"error: {PURGE_LIST} is missing - run report first")
+    list_root, rels = read_purge_list(PURGE_LIST)
+    if list_root is None or list_root.resolve() != root.resolve():
+        sys.exit(f"error: {PURGE_LIST.name} lists paths under {list_root}, not --source {root}")
+    if not rels:
+        sys.exit(f"error: {PURGE_LIST.name} lists no films")
+    # The list is hand-edited, so refuse any line that could reach outside the
+    # root, or name something other than a film video, before any lookup.
+    bad = [rel for rel in rels if Path(rel).is_absolute() or ".." in Path(rel).parts
+           or Path(rel).suffix.lower() not in VIDEO_EXTS]
+    if bad:
+        sys.exit(f"error: {PURGE_LIST.name} has paths that are not a video under {list_root}: {bad[:3]}")
     all_rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    by_path = {r["path"]: r for r in all_rows}
+    rows = [by_path.get(str(list_root / rel)) or {"path": str(list_root / rel)} for rel in rels]
+    missing = [r["path"] for r in rows if not Path(r["path"]).is_file()]
+    if missing:
+        sys.exit(f"error: {len(missing)} listed films are not on disk (re-run scan and report): {missing[:3]}")
     by_folder, nested = index_rows(all_rows)
     # One low-rated film maps to one unit (its release folder, or the file alone).
     units = {}
@@ -1230,7 +1323,7 @@ def cmd_purge(args) -> None:
             unit = video                              # another video on disk: keep the folder
         units.setdefault(str(unit), r)
     units = dict(sorted(units.items()))
-    unsafe = [u for u in units if root not in Path(u).parents]
+    unsafe = [u for u in units if root.resolve() not in Path(u).resolve().parents]
     if unsafe:
         sys.exit(f"error: refusing to delete outside {root}: {unsafe[:3]}")
     if not args.apply:
@@ -1385,7 +1478,7 @@ def main() -> None:
     fr = sub.add_parser("franchise", help="tag films with their Wikidata franchise/superhero -> films_enriched.csv")
     fr.set_defaults(func=cmd_franchise)
 
-    r = sub.add_parser("report", help="low-rated list -> low_rated.csv (+ low_rated_collections.csv)")
+    r = sub.add_parser("report", help="low-rated list -> purge.md (+ low_rated.csv, low_rated_collections.csv)")
     r.add_argument("--list-unmatched", action="store_true", help="also print films not found on OMDb")
     r.set_defaults(func=cmd_report)
 
@@ -1398,7 +1491,7 @@ def main() -> None:
     g = sub.add_parser("summary", help="count films per genre")
     g.set_defaults(func=cmd_summary)
 
-    pg = sub.add_parser("purge", help="permanently delete low-rated films (from low_rated.csv)")
+    pg = sub.add_parser("purge", help="permanently delete the films listed in purge.md")
     pg.add_argument("--source", required=True, help="scan root (to tell loose files from per-film folders)")
     pg.add_argument("--apply", action="store_true", help="actually delete (default is a dry run)")
     pg.set_defaults(func=cmd_purge)
