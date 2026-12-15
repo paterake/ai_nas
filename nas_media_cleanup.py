@@ -320,7 +320,9 @@ def is_tv(path) -> bool:
 
 
 def load_overrides(path: Path) -> dict:
-    """overrides.csv (name,title,year,imdb_id), keyed on a release folder or file name."""
+    """overrides.csv (name,title,year,imdb_id[,franchise]), keyed on a release folder
+    or file name. An optional franchise column puts the film in that series when
+    Wikidata does not (e.g. an animated spin-off)."""
     if not path.exists():
         return {}
     return {(r.get("name") or "").strip(): r for r in csv.DictReader(path.open())
@@ -948,6 +950,7 @@ def cmd_franchise(args) -> None:
     for col in ("franchise", "superhero"):
         if col not in fields:
             fields.append(col)
+    overrides = load_overrides(workdir / "overrides.csv")
     cache_path = workdir / "wikidata_franchise_cache.json"
     cache = load_cache(cache_path)
     session = build_session()
@@ -968,6 +971,10 @@ def cmd_franchise(args) -> None:
             entry, row.get("matched_title") or row.get("title") or "")
         if imdb in NOT_SUPERHERO:     # Wikidata mis-tags these; keep them out
             row["superhero"] = ""
+        ov = (overrides.get(Path(row["path"]).parent.name)
+              or overrides.get(row.get("filename", "")) or {})
+        if (ov.get("franchise") or "").strip():
+            row["franchise"] = ov["franchise"].strip()
         if row["franchise"]:
             with_franchise += 1
         if row["superhero"]:
