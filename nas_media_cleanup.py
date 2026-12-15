@@ -739,13 +739,16 @@ TRAILING_COLLECTION = re.compile(r"\s+collection$", re.I)
 MARVEL_DC_STUDIO = re.compile(
     r"^(?:marvel (?:studios|entertainment|animation|comics)|"
     r"dc (?:comics|entertainment|studios|films))$", re.I)
-# Marvel/DC names, matched against the film's title or a series it belongs to.
-MARVEL_DC_NAME = re.compile(
+# Comic-book hero names, matched against the film's title or a series it belongs
+# to. Mostly Marvel/DC, but the rule is "a comic-book character", so other
+# publishers' heroes are listed too (Judge Dredd/2000 AD, Hellboy/Dark Horse).
+COMIC_HERO_NAME = re.compile(
     r"\bmarvel\b|(?:^|\W)dc(?:\W|$)|batman|superman|spider[- ]?man|spider[- ]?verse|"
     r"x-men|avengers|justice league|wonder woman|teen titans|iron man|"
     r"captain america|captain marvel|guardians of the galaxy|fantastic four|"
     r"black panther|ant-man|doctor strange|black widow|deadpool|wolverine|"
-    r"shazam|aquaman|suicide squad|watchmen|green lantern|harley quinn|constantine|\bjoker\b",
+    r"shazam|aquaman|suicide squad|watchmen|green lantern|harley quinn|constantine|\bjoker\b|"
+    r"\bdredd\b|\bhellboy\b",
     re.I)
 # Wikidata's "superhero film" genre is wrong on a handful of films; these are
 # re-homed into their real genre instead of Superhero/.
@@ -812,7 +815,7 @@ def franchise_of(entry: dict, title: str = "") -> tuple[str, str]:
     so a list article or a "portrayed in film" topic never becomes one.
     Superhero is true when Wikidata tags the film (or its series) with the
     superhero genre, when a Marvel/DC studio produced it, or when its title or
-    a series name is a Marvel/DC one.
+    a series name is a known comic-book hero name (any publisher).
     """
     best = None
     for name, types in (entry.get("series") or {}).items():
@@ -825,9 +828,9 @@ def franchise_of(entry: dict, title: str = "") -> tuple[str, str]:
             best = (key, name)
     franchise = TRAILING_COLLECTION.sub("", best[1]).strip() if best else ""
     hero = (entry.get("hero")
-            or any(MARVEL_DC_NAME.search(n) for n in (entry.get("series") or {}))
+            or any(COMIC_HERO_NAME.search(n) for n in (entry.get("series") or {}))
             or any(MARVEL_DC_STUDIO.match(p) for p in (entry.get("prod") or []))
-            or bool(MARVEL_DC_NAME.search(title or "")))
+            or bool(COMIC_HERO_NAME.search(title or "")))
     return franchise, ("1" if hero else "")
 
 
