@@ -735,6 +735,7 @@ def find_collections(rows: list[dict]) -> dict[str, str]:
     folder is named like a collection, its title stem is shared by two or more
     films (numbered sequels such as "Toy Story 2"), or Wikidata places it in a
     collection/franchise (so a deliberately-kept set is never split by a drop).
+    Every superhero film is grouped too, so the purge never drops one.
     """
     if not rows:
         return {}
@@ -761,6 +762,10 @@ def find_collections(rows: list[dict]) -> dict[str, str]:
             if not label:
                 # Any Wikidata franchise is kept whole, even a lone member.
                 label = (r.get("franchise") or "").strip()
+            if not label and (r.get("superhero") or "").strip() == "1":
+                # Superhero films sit in loose, obscure shared universes, so
+                # every one is kept, tagged series or not.
+                label = "Superhero"
         out[r["path"]] = label
     return out
 
