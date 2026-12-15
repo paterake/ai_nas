@@ -223,7 +223,7 @@ def is_quota_error(data: dict) -> bool:
 
 
 def _norm_title(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower().replace("&", "and"))
 
 
 def best_search_hit(hits, title, year):
@@ -237,25 +237,39 @@ def best_search_hit(hits, title, year):
     if not hits:
         return None
     want = _norm_title(title)
-    films = [h for h in hits if (h.get("Type") or "").lower() == "movie"]
+
+    def plausible(h):
+        if (h.get("Type") or "").lower() != "movie":
+            return False
+        got = _norm_title(h.get("Title"))
+        # Only a near-identical title qualifies; a junk hit (a podcast episode that
+        # merely embeds the title) is longer by far and is rejected here.
+        if not (got == want
+                or (got.startswith(want) and len(got) - len(want) <= 4)
+                or (want.startswith(got) and len(want) - len(got) <= 4)):
+            return False
+        if year and not (h.get("Year") or "").startswith(str(year)):
+            return False
+        return True
+
+    films = [h for h in hits if plausible(h)]
+    if not films:
+        return None
 
     def score(h):
         got = _norm_title(h.get("Title"))
-        if got == want:
-            title_rank = 0
-        elif got.startswith(want) or want.startswith(got):
-            title_rank = 1
-        else:
-            title_rank = 2
+        title_rank = 0 if got == want else 1
         year_rank = 0 if (year and (h.get("Year") or "").startswith(str(year))) else 1
         return (title_rank, year_rank, len(got))
 
-    return min(films or hits, key=score)
+    return min(films, key=score)
 
 
 def omdb_lookup(session, apikey, title, year, cache) -> dict:
     key = f"{title.lower()}|{year or ''}"
-    if key in cache:
+    # A cached quota error is stale (the limit resets); retry it as a fresh miss
+    # so the film is not permanently stuck as "not found".
+    if key in cache and not is_quota_error(cache[key]):
         return cache[key]
     params = {"apikey": apikey, "t": title, "plot": "short"}
     if year:
@@ -320,13 +334,24 @@ BLANK_RESULT = {"matched_title": "", "matched_year": "", "imdb_id": "", "type": 
                 "imdb_rating": "", "imdb_votes": "", "rt_rating": "", "main_genre": "",
                 "genres": "", "source": ""}
 
+# A trailing opening bracket with no closing partner (the existing BRACKET_GROUP
+# only strips balanced groups, so e.g. "['1080p" would survive it).
+TRAILING_OPEN_BRACKET = re.compile(r"\s*[\(\[\{][^)\]\}]*$")
+# A distributor prefix some releases carry before the film's own title.
+DISTRIBUTOR_PREFIX = re.compile(r"^\s*disney presents\b[\s:\-–—]*", re.I)
+# A trailing release qualifier that is not the film's title.
+TRAILING_VERSION = re.compile(r"\s*\b(?:colorized|special|anniversary) version\b\s*$", re.I)
+
 
 def clean_title(title: str) -> str:
     """Title with (...) / [...] / {...} groups and stray release tags stripped.
 
     Falls back to the original when cleaning would leave nothing usable.
     """
-    cleaned = BRACKET_GROUP.sub(" ", title)
+    cleaned = TRAILING_OPEN_BRACKET.sub(" ", title)
+    cleaned = BRACKET_GROUP.sub(" ", cleaned)
+    cleaned = DISTRIBUTOR_PREFIX.sub("", cleaned)
+    cleaned = TRAILING_VERSION.sub("", cleaned)
     cleaned = JUNK.sub(" ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–—_.:[](){}")
     return cleaned or title
@@ -460,6 +485,7 @@ def cmd_enrich(args) -> None:
     for i, row in enumerate(films, 1):
         title, year = row["title"], row["year"]
         result, omdb_blocked, error = None, False, ""
+        fallback = None  # first record seen (ladder order), kept when none has a genre
         # Ladder 1-2: OMDb exact, then the cleaned title.
         tried = [title]
         cleaned = clean_title(title)
@@ -468,7 +494,10 @@ def cmd_enrich(args) -> None:
         for t in tried:
             if result is not None:
                 break
-            cached = f"{t.lower()}|{year}" in omdb_cache
+            # A cached quota error is a miss, matching omdb_lookup's own rule - so
+            # the retry counts against the cap and its fresh result is persisted.
+            ckey = f"{t.lower()}|{year}"
+            cached = ckey in omdb_cache and not is_quota_error(omdb_cache[ckey])
             # Quota/limit spent: keep using the cache, skip only fresh web calls.
             if not cached and (quota_stopped or lookups >= args.max_lookups):
                 omdb_blocked = True
@@ -489,7 +518,11 @@ def cmd_enrich(args) -> None:
                 save_cache(omdb_path, omdb_cache)
                 time.sleep(args.sleep)
             if data.get("Response") != "False":
-                result = omdb_record(data)
+                rec = omdb_record(data)
+                if rec["main_genre"]:
+                    result = rec
+                elif fallback is None:
+                    fallback = rec
         # Ladder 3-4: TMDB then TVDB, each only when its key is present.
         if result is None and not error:
             if args.tmdb_key:
@@ -502,8 +535,10 @@ def cmd_enrich(args) -> None:
                     rec = None
                 if fresh:
                     save_cache(tmdb_path, tmdb_cache)
-                if rec:
+                if rec and rec["main_genre"]:
                     result = rec
+                elif rec and fallback is None:
+                    fallback = rec
             if result is None and args.tvdb_key:
                 ckey = f"{title.lower()}|{year}"
                 fresh = ckey not in tvdb_cache
@@ -514,14 +549,29 @@ def cmd_enrich(args) -> None:
                     rec = None
                 if fresh:
                     save_cache(tvdb_path, tvdb_cache)
-                if rec:
+                if rec and rec["main_genre"]:
                     result = rec
+                elif rec and fallback is None:
+                    fallback = rec
+        # TVDB carries no rating; keep the OMDb rung's rating and votes when the
+        # record that supplies the genre lacks them, so a low-rated film is still
+        # scored for the purge. The genre-less OMDb stubs carry no rating, so
+        # nothing is borrowed from a wrong match.
+        if result and fallback:
+            for field in ("imdb_rating", "imdb_votes", "rt_rating"):
+                if not result.get(field) and fallback.get(field):
+                    result[field] = fallback[field]
         row.update(BLANK_RESULT)
         if error:
             row["status"] = f"error: {error}"
         elif result:
             row.update(result)
             row["status"] = "matched"
+        elif fallback:
+            # Resolved the film but no provider knew a genre: leave it visible and
+            # out of classification rather than calling it matched.
+            row.update(fallback)
+            row["status"] = "no_genre"
         elif omdb_blocked:
             # OMDb was quota-blocked and nothing else resolved: retry later.
             row["status"] = "deferred"
@@ -630,12 +680,15 @@ def cmd_report(args) -> None:
     write_csv(workdir / "low_rated.csv", drop, fields)
     write_csv(workdir / "low_rated_collections.csv", held, fields)
     unmatched = [r for r in rows if r["status"] == "not_found"]
+    # A provider matched the film but had no genre for it, so it stays in _Unknown/.
+    # Surface it here too, or a resolved-but-genre-less film is invisible everywhere.
+    no_genre = [r for r in rows if r["status"] == "no_genre"]
     print(f"{len(drop)} low-rated films to review (IMDb <= 5 or RT < 60%) -> {workdir / 'low_rated.csv'}")
     print(f"{len(held)} low-rated films held back as part of a collection "
           f"-> {workdir / 'low_rated_collections.csv'}")
-    print(f"{len(unmatched)} films not found on OMDb")
-    if unmatched and args.list_unmatched:
-        for r in unmatched:
+    print(f"{len(unmatched)} films not found on OMDb, {len(no_genre)} matched without a genre")
+    if (unmatched or no_genre) and args.list_unmatched:
+        for r in unmatched + no_genre:
             print(f"  ? {r['filename']}")
 
 
