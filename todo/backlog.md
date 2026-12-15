@@ -82,6 +82,19 @@ encode of the film already held in
 differed at char 85520385 on both reads — not byte-identical). Deleted the
 loose copy; the folder copy (with its `.srt` + cover) is kept.
 
+### 10. Strip everything but video + subtitles (in progress, 2026-12-15)
+Operator: "drop all the none essential files, like the txt, and jpg files ,
+leaving the mp4/movie files and the subtitle files". `junk_in` in
+`nas_media_cleanup.py` keeps only video files (not samples), subtitle
+files/folders and sub-folders that still hold a video or subtitle. A subtitle
+is known by extension or, failing that, by SRT cue timing in its first 1 KB:
+`Crime/Casino (1995)/Casino 1995.720p.BrRip.x264.YIFY` is an SRT with no
+`.srt`. Inspected first dry run: the 33 extension-less files were 32
+`.DS_Store` and one saved HTML page (Train to Busan, a failed subtitle
+download); the 34 `Other/`/`Poster/` dirs held only `.txt` and one `.jpg`.
+`tidy --source ~/mnt/video` dry run: 614 items from 1021 folders, 0 video or
+subtitle files. Next: `tidy --apply`. Supersedes issue 4.
+
 ### 3. Titles not found on OMDb (resolved)
 All matched; messy names are fixed per film with a row in `overrides.csv` (see
 Next round 3). A colon/article-normalised retry is still possible if new films

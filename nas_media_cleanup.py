@@ -82,8 +82,6 @@ YEAR_IN_PARENS = re.compile(r"\(((?:19|20)\d{2})\)")
 YEAR_ANY = re.compile(r"\b((?:19|20)\d{2})\b")
 # Side-files bundled with a release (watermarks, samples) - not the film itself.
 SKIP_NAMES = re.compile(r"^(?:sample|rarbg(?:\.com)?|trailer|www(?:\.\w+)?|etrg|-+)$", re.I)
-# Non-video side-files a release ships with; never the film, so tidy removes them.
-JUNK_EXTS = {".nfo", ".txt", ".sfv", ".md5", ".url", ".lnk", ".db", ".torrent", ".ini", ".exe"}
 # Subtitles are kept: a subtitle file (any name) or a folder of them.
 SUBTITLE_EXTS = {".srt", ".sub", ".ass", ".ssa", ".vtt", ".idx", ".sup", ".sbv"}
 SUBTITLE_DIRS = re.compile(r"^(?:subs?|subtitles?|subt[ií]tulos)$", re.I)
@@ -1265,25 +1263,49 @@ def cmd_purge(args) -> None:
 
 # --------------------------------------------------------------------------- tidy
 
-def junk_in(folder: Path) -> list[Path]:
-    """Immediate children of a release folder that are junk (not the film or its subs).
+# An SRT cue timing line ("00:00:50,825 --> ..."): marks a subtitle saved without
+# a subtitle extension, e.g. "Casino 1995.720p.BrRip.x264.YIFY".
+SRT_TIMING = re.compile(rb"\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->")
 
-    Kept: the film video itself, subtitle files, and subtitle folders. Removed:
-    side-files (.nfo/.txt/...), sample/promo videos (SKIP_NAMES), and folders
-    named like a sample. Anything else is left alone.
+
+def is_media(p: Path) -> bool:
+    """True for a file tidy keeps: a non-sample video, or a subtitle by extension or content."""
+    ext = p.suffix.lower()
+    if ext in VIDEO_EXTS:
+        return not SKIP_NAMES.match(p.stem.strip())
+    if ext in SUBTITLE_EXTS:
+        return True
+    try:
+        with p.open("rb") as f:
+            return bool(SRT_TIMING.search(f.read(1024)))
+    except OSError:
+        return True                               # unreadable: leave it alone
+
+
+def keeps_media(folder: Path) -> bool:
+    """True when a sub-folder holds a file tidy keeps anywhere inside."""
+    return any(p.is_file() and is_media(p) for p in folder.rglob("*"))
+
+
+def junk_in(folder: Path) -> list[Path]:
+    """Immediate children of a release folder that are not the film or its subtitles.
+
+    Kept: video files (except sample/promo videos named in SKIP_NAMES), subtitle
+    files (by extension, or by SRT content when the extension is missing or odd),
+    subtitle folders, and any other sub-folder that still holds a video or a
+    subtitle. Everything else is removed: side-files (.nfo/.txt/...), cover art
+    and other images, sample/promo videos, and folders such as screens/ that hold
+    neither video nor subtitles.
     """
     junk = []
     for p in folder.iterdir():
         if p.is_dir():
             if SUBTITLE_DIRS.match(p.name):
                 continue                          # keep subtitles
-            if SKIP_NAMES.match(p.name.strip()):
-                junk.append(p)                    # e.g. a "Sample" folder
-            continue
-        if p.suffix.lower() in SUBTITLE_EXTS:
-            continue                              # keep subtitles
-        if p.suffix.lower() in JUNK_EXTS or SKIP_NAMES.match(p.stem.strip()):
-            junk.append(p)                        # side-file or sample/promo video
+            if SKIP_NAMES.match(p.name.strip()) or not keeps_media(p):
+                junk.append(p)                    # e.g. "Sample", "screens"
+        elif not is_media(p):
+            junk.append(p)                        # side-file, image, sample video
     return junk
 
 
