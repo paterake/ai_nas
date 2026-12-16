@@ -69,10 +69,6 @@ before that fix is in the archive folder (`films.csv.before-id-fix`).
 - **Back up before any `purge --apply`.** `setup.md` lists the Volume 1 ext4
   corruption as open, with "back up the data" as step 1. Also open: purge to a
   holding folder instead of deleting, or confirm the share's `#recycle` bin is on.
-- **Doubtful matches.** The Flash and Freedom Fighters The Ray matched TV
-  series. Fix by setting the right `imdb_id` in `films.csv`. `lookup` fills
-  only rows with no `imdb_id` or no rating, so clear the rating too when
-  changing an id.
 - **Plex as the data source?** Plex already holds IMDb ids and ratings with no
   daily quota (operator decision).
 - **DSM account**: use a non-admin DSM user with read/write on `video` only;
