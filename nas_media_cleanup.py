@@ -1969,9 +1969,12 @@ def name_present(path: Path) -> bool:
 
 
 def title_words(text: str) -> set[str]:
-    """Lower-case, accent-free word set of a title (punctuation splits words)."""
+    """Lower-case, accent-free word set of a title.
+
+    Apostrophes are dropped (Don't = Dont); other punctuation splits words."""
     flat = unicodedata.normalize("NFKD", text)
     flat = "".join(c for c in flat if not unicodedata.combining(c)).lower()
+    flat = re.sub("['\u2019\u2018`]", "", flat)
     return set(re.findall(r"[a-z0-9]+", flat))
 
 
@@ -1988,13 +1991,9 @@ def title_doubt(row: dict, folder_name: str) -> str:
     """Why a matched title looks wrong for its own folder name, else ''.
 
     Fires when the matched title does not fit the title parsed from the folder
-    name AND the folder has no year or its year is more than 1 off the record's."""
+    name (extra or missing words either way), whatever the years say."""
     title = (row.get("matched_title") or "").strip()
     if not title or title_fits(folder_name, title):
-        return ""
-    got = re.match(r"\d{4}", row.get("matched_year") or "")
-    year = parse_name(folder_name)[1]
-    if year and got and abs(int(year) - int(got.group())) <= 1:
         return ""
     return f"{folder_name} -> {title}"
 
@@ -2443,7 +2442,11 @@ def dedupe_plan(lib: dict, root: Path) -> list[dict]:
             copies.append({"unit": unit, "size": size, "bad": bad,
                            "res": name_resolution(*names), "names": names})
         why = []
-        if (rec.get("type") or "").lower() == "series" or rec.get("status") == "tv"                 or any(is_tv(c["unit"]) for c in copies):
+        if (
+            (rec.get("type") or "").lower() == "series"
+            or rec.get("status") == "tv"
+            or any(is_tv(c["unit"]) for c in copies)
+        ):
             why.append("TV")
         if any(root.resolve() not in c["unit"].resolve().parents for c in copies):
             why.append("a copy is outside --source")
@@ -2631,7 +2634,7 @@ def main() -> None:
     p.add_argument("--workdir", default=str(DEFAULT_WORKDIR),
                    help=f"where library.json, the caches and the CSV outputs live (default {DEFAULT_WORKDIR})")
     p.add_argument("--purge-list", default=str(PURGE_LIST),
-                   help="the purge list report writes and purge reads (default: purge.md in this repo)")
+                   help="the purge list report writes, purge reads, and move, dedupe and rename rewrite (default: purge.md in this repo)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     mg = sub.add_parser("migrate", help="build library.json from films_enriched.csv, overrides.csv and the caches")
