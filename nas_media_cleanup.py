@@ -44,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -132,9 +133,69 @@ def resolve_root(args) -> Path:
     if not args.source:
         sys.exit("error: pass --source <path> (or --mount for SMB auto-mount)")
     root = Path(args.source).expanduser()
-    if not root.is_dir():
+    state = probe_dir(root)
+    if state == "missing":
         sys.exit(f"error: source folder not found: {root}")
+    if state != "ok":
+        sys.exit(f"error: source folder not reachable: {root}")
     return root
+
+
+def probe_dir(path, timeout: float = 5) -> str:
+    """Is `path` a listable folder? Never blocks past `timeout` seconds.
+
+    A dropped SMB share can hang a plain stat or listdir for minutes, so the
+    listing runs in a daemon thread that is abandoned if it overruns. Returns
+    "ok", "missing" (not there / not a folder), "dead" (the filesystem errored,
+    e.g. socket not connected) or "timeout".
+    """
+    out: list[str] = []
+
+    def work():
+        try:
+            os.listdir(path)
+            out.append("ok")
+        except (FileNotFoundError, NotADirectoryError):
+            out.append("missing")
+        except OSError:
+            out.append("dead")
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    return out[0] if out else "timeout"
+
+
+def mount_alive(path) -> bool:
+    return probe_dir(path) == "ok"
+
+
+def is_mount_bounded(path, timeout: float = 5) -> bool:
+    """os.path.ismount stats the path, so it gets the same deadline."""
+    out: list[bool] = []
+
+    def work():
+        try:
+            out.append(os.path.ismount(path))
+        except OSError:
+            out.append(True)      # cannot even stat it: treat as a stale mount
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    return out[0] if out else True
+
+
+def force_unmount(mountpoint) -> None:
+    for cmd in (["umount", "-f", str(mountpoint)],
+                ["diskutil", "unmount", "force", str(mountpoint)]):
+        try:
+            if subprocess.run(cmd, capture_output=True, text=True, timeout=15).returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            sys.exit(f"error: unmounting the stale share timed out: {mountpoint}")
+        except FileNotFoundError:
+            continue
 
 
 def mount_smb(args) -> Path:
@@ -147,8 +208,12 @@ def mount_smb(args) -> Path:
     if missing:
         sys.exit("error: --mount needs these environment variables: " + ", ".join(missing))
     mountpoint = Path.home() / "mnt" / share
-    if os.path.ismount(mountpoint):
-        return mountpoint
+    if is_mount_bounded(mountpoint):
+        if mount_alive(mountpoint):
+            return mountpoint
+        print(f"share at {mountpoint} is not responding - unmounting and remounting",
+              file=sys.stderr)
+        force_unmount(mountpoint)
     mountpoint.mkdir(parents=True, exist_ok=True)
     print(f"mounting //{host}/{share} -> {mountpoint}", file=sys.stderr)
     url = f"//{quote(user, safe='')}:{quote(pw, safe='')}@{host}/{quote(share, safe='')}"
@@ -157,6 +222,8 @@ def mount_smb(args) -> Path:
         # mount_smbfs echoes the URL (with credentials) on failure - redact it first.
         detail = proc.stderr.strip().replace(quote(pw, safe=""), "****").replace(pw, "****")
         sys.exit(f"error: mount_smbfs failed (exit {proc.returncode}) for //{user}@{host}/{share}\n  {detail}")
+    if not mount_alive(mountpoint):
+        sys.exit(f"error: share mounted but not reachable: {mountpoint}")
     return mountpoint
 
 
@@ -451,22 +518,46 @@ def omdb_record(data: dict) -> dict:
                        data.get("imdbVotes", ""), rt, genres)
 
 
+def _json_ok(resp) -> dict:
+    """The JSON body of a successful response; anything else raises RequestException."""
+    resp.raise_for_status()
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise requests.RequestException(f"invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise requests.RequestException("unexpected response payload")
+    return data
+
+
 def tmdb_lookup(session, key, title, year, cache) -> dict | None:
-    """Resolve a film via TMDB (search -> details), caching the raw JSON."""
+    """Resolve a film via TMDB (search -> details), caching the raw JSON.
+
+    A failed request (HTTP error, bad key, error payload) raises and caches
+    nothing; only a successful search with no plausible hit caches {}.
+    """
     ckey = f"{title.lower()}|{year or ''}"
     if ckey not in cache:
         params = {"api_key": key, "query": title}
         if year:
             params["year"] = year
-        found = session.get(f"{TMDB_URL}/search/movie", params=params, timeout=20).json()
-        hits = found.get("results") or []
-        if not hits:
+        found = _json_ok(session.get(f"{TMDB_URL}/search/movie", params=params, timeout=20))
+        if found.get("success") is False or "status_code" in found:
+            raise requests.RequestException(f"tmdb error: {found.get('status_message', '')}")
+        hits = [{"Title": h.get("title") or h.get("original_title") or "",
+                 "Year": (h.get("release_date") or "")[:4],
+                 "Type": "movie", "_src": h} for h in found.get("results") or []]
+        best = best_search_hit(hits, title, year)
+        if best is None:
             cache[ckey] = {}
         else:
-            cache[ckey] = session.get(
-                f"{TMDB_URL}/movie/{hits[0]['id']}",
+            detail = _json_ok(session.get(
+                f"{TMDB_URL}/movie/{best['_src']['id']}",
                 params={"api_key": key, "append_to_response": "external_ids"},
-                timeout=20).json()
+                timeout=20))
+            if detail.get("success") is False or "status_code" in detail:
+                raise requests.RequestException(f"tmdb error: {detail.get('status_message', '')}")
+            cache[ckey] = detail
     raw = cache[ckey]
     if not raw:
         return None
@@ -477,11 +568,17 @@ def tmdb_lookup(session, key, title, year, cache) -> dict | None:
 
 
 def tvdb_token(session, key) -> str:
-    """Log in once per run and reuse the returned JWT for every TVDB call."""
+    """Log in once per run and reuse the returned JWT for every TVDB call.
+
+    A failed login or an empty token raises; it is never a not-found.
+    """
     global TVDB_TOKEN
     if not TVDB_TOKEN:
-        resp = session.post(f"{TVDB_URL}/login", json={"apikey": key}, timeout=20).json()
-        TVDB_TOKEN = ((resp.get("data") or {}).get("token")) or ""
+        resp = _json_ok(session.post(f"{TVDB_URL}/login", json={"apikey": key}, timeout=20))
+        token = (resp.get("data") or {}).get("token") or ""
+        if not token:
+            raise requests.RequestException("tvdb login failed: no token")
+        TVDB_TOKEN = token
     return TVDB_TOKEN
 
 
@@ -496,22 +593,29 @@ def tvdb_imdb_id(raw: dict) -> str:
 
 
 def tvdb_lookup(session, key, title, year, cache) -> dict | None:
-    """Resolve a film via TVDB (search -> extended), caching the raw JSON."""
+    """Resolve a film via TVDB (search -> extended), caching the raw JSON.
+
+    A failed request raises and caches nothing (see tmdb_lookup).
+    """
     ckey = f"{title.lower()}|{year or ''}"
     if ckey not in cache:
         headers = {"Authorization": f"Bearer {tvdb_token(session, key)}"}
         params = {"query": title, "type": "movie"}
         if year:
             params["year"] = year
-        found = session.get(f"{TVDB_URL}/search", params=params, headers=headers, timeout=20).json()
-        hits = [h for h in (found.get("data") or [])
+        found = _json_ok(session.get(f"{TVDB_URL}/search", params=params,
+                                     headers=headers, timeout=20))
+        hits = [{"Title": h.get("name") or "", "Year": str(h.get("year") or ""),
+                 "Type": "movie", "_src": h} for h in (found.get("data") or [])
                 if (h.get("type") or "").lower() == "movie"]
-        if not hits:
+        best = best_search_hit(hits, title, year)
+        if best is None:
             cache[ckey] = {}
         else:
-            mid = hits[0].get("tvdb_id") or hits[0].get("id")
-            detail = session.get(f"{TVDB_URL}/movies/{mid}/extended",
-                                 headers=headers, timeout=20).json()
+            src = best["_src"]
+            mid = src.get("tvdb_id") or src.get("id")
+            detail = _json_ok(session.get(f"{TVDB_URL}/movies/{mid}/extended",
+                                          headers=headers, timeout=20))
             cache[ckey] = detail.get("data") or {}
     raw = cache[ckey]
     if not raw:
@@ -965,20 +1069,28 @@ def fetch_franchises(session, imdb_ids, cache) -> None:
     One SPARQL request per batch of ids. Each entry is
     {"series": {name: [type, ...]}, "prod": [name, ...], "hero": bool}; a
     queried id with nothing found is cached as an empty entry so it is not
-    retried. Raises requests.RequestException on a transport error (caller
-    decides).
+    retried. Raises requests.RequestException on a transport, HTTP or payload
+    error, and then leaves `cache` untouched (no partial batches).
     """
     todo = [i for i in imdb_ids if i not in cache]
+    new: dict = {}          # merged into `cache` only once every batch succeeded
     for start in range(0, len(todo), WIKIDATA_BATCH):
         batch = todo[start:start + WIKIDATA_BATCH]
         query = WIKIDATA_QUERY % (" ".join('"%s"' % i for i in batch),
                                   SUPERHERO_QID, SUPERHERO_QID)
-        data = session.get(WIKIDATA_URL, params={"query": query, "format": "json"},
-                           timeout=60).json()
+        resp = session.get(WIKIDATA_URL, params={"query": query, "format": "json"},
+                           timeout=60)
+        resp.raise_for_status()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise requests.RequestException(f"wikidata: invalid JSON: {exc}") from exc
+        if not isinstance((data.get("results") or {}).get("bindings"), list):
+            raise requests.RequestException("wikidata: response has no results.bindings")
         for i in batch:                       # default: queried, nothing found
-            cache.setdefault(i, {"series": {}, "prod": [], "hero": False})
+            new.setdefault(i, {"series": {}, "prod": [], "hero": False})
         for b in data.get("results", {}).get("bindings", []):
-            entry = cache.setdefault(b["imdb"]["value"],
+            entry = new.setdefault(b["imdb"]["value"],
                                      {"series": {}, "prod": [], "hero": False})
             if b.get("hero", {}).get("value") == "1":
                 entry["hero"] = True
@@ -992,6 +1104,8 @@ def fetch_franchises(session, imdb_ids, cache) -> None:
             if studio and not QID_RE.match(studio) and studio not in entry["prod"]:
                 entry["prod"].append(studio)
         time.sleep(0.2)
+    for k, v in new.items():
+        cache.setdefault(k, v)
 
 
 def franchise_of(entry: dict, title: str = "") -> tuple[str, str]:
@@ -1041,7 +1155,8 @@ def cmd_franchise(args) -> None:
     try:
         fetch_franchises(session, imdb_ids, cache)
     except requests.RequestException as exc:
-        print(f"  wikidata lookup failed: {exc}", file=sys.stderr)
+        sys.exit(f"error: wikidata lookup failed: {exc}\n"
+                 "  nothing written; rerun when Wikidata is reachable")
     save_cache(cache_path, cache)
     with_franchise = superheroes = 0
     for row in rows:

@@ -196,11 +196,13 @@ files beside them (`.ifo`/`.bup`, or `.bdmv`/`.clpi`/`.mpls` when loose), and
 the rip no longer plays as a disc. `BDMV/STREAM/` as a unit loses nothing: the
 Blu-ray metadata is in sibling folders.
 
-### 7. Stale SMB mount not detected
+### 7. Stale SMB mount not detected (resolved, 2026-12-16)
 `mount_smb` returns early when `os.path.ismount(mountpoint)` is true, but a
 dropped SMB socket still reports mounted — so `--mount` won't remount a dead
 share (the scan then hangs with `Socket is not connected`). Test the path and
 remount when it is unreachable.
+
+Resolved 2026-12-16: a deadline-bound listing probe now gates the early return in `mount_smb`; a dead mount is force-unmounted and remounted, and `--source` on an unreachable path exits with "not reachable" instead of hanging.
 
 ### 8. `scan` is slow over SMB
 `cmd_scan` walks with `rglob("*")` + `is_file()`, one stat per file; over a
@@ -243,16 +245,20 @@ timestamp; an older file is upgraded in place, its rows kept.
 data" as step 1. Also open: purge to a holding folder instead of deleting, or
 confirm the share's `#recycle` bin is on.
 
-### 14. `franchise` writes the CSV after a Wikidata error
+### 14. `franchise` writes the CSV after a Wikidata error (resolved, 2026-12-16)
 On a fetch error it prints a warning and still writes blank
 `franchise`/`superhero` fields for unfetched ids, so a later `move` pulls those
 films out of their series folders and `Superhero/`. (`move` already refuses a
 CSV that has no such columns.) Fix: stop on a fetch error.
 
-### 15. TVDB and TMDB lookups are weak (low priority)
+Resolved 2026-12-16: `franchise` now exits non-zero on any Wikidata fetch, HTTP or payload error, before the cache or the CSV is written; cached ids still need no fetch.
+
+### 15. TVDB and TMDB lookups are weak (resolved, 2026-12-16)
 TVDB takes `hits[0]`, and a failed login (empty token → 401) or bad key is
 cached as `{}` = not found for good; TMDB has the same caching flaw. No row
 uses either today (all 1024 come from OMDb), so this matters only for new films.
+
+Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year agreement), raise instead of caching on an HTTP error, bad key or error payload, and an empty TVDB token is a login error, not a not-found.
 
 ## Decisions for the operator (open)
 
