@@ -76,11 +76,6 @@ before that fix is in the archive folder (`films.csv.before-id-fix`).
   series. Fix by setting the right `imdb_id` in `films.csv`. `lookup` fills
   only rows with no `imdb_id` or no rating, so clear the rating too when
   changing an id.
-- **Duplicates on the share**: John Wick 3, The Running Man, Thunderbolts v1/v2
-  (two folders each), and two copies of Harry Potter and the Sorcerer's Stone
-  in one folder. The operator decides which copy goes.
-- **Years** come from OMDb, which sometimes gives a later year than IMDb
-  (300, 127 Hours, Gandhi, 12 Monkeys).
 - **Plex as the data source?** Plex already holds IMDb ids and ratings with no
   daily quota (operator decision).
 - **DSM account**: use a non-admin DSM user with read/write on `video` only;
