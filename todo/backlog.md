@@ -58,7 +58,19 @@ confirming row with their current `imdb_id`, so the decision is recorded in
 the data rather than in a looser guard. A folder name with a part number
 (`Part1`, `Part.01`, `Pt 2`) gets ` - Part N` after `Title (Year)`.
 
-- **Director handoff**: active director `nas-fix-dir0` (generation 0). Relay:
+- **Run ended 2026-12-16** by `nas-fix-dir0` (generation 0, no successor).
+  Operator, typed first-hand in the director's session: "run dedupe --apply
+  on the share". `dedupe --apply` deleted the 720p copy of To Live and Die
+  in L.A. (row in `purged.csv`); `rename --apply` named the kept 1080p copy
+  `To Live and Die in L.A. (1985)` and Hansel was undone again
+  (`renames_hansel_undo3.csv`). After: `move` 1 (stale Assassins Creed
+  record), `tidy` 0, `purge` 60, 15 keep ticks kept, `rename` plans only
+  Hansel. Teardown: the worker `nas-fix-s1` and the earlier `nas-ren-dir0`
+  session removed with their worktrees. Left: the `nas-dir1-docs` and
+  `nas-ren-s2` worktrees (stale locks; `nas-ren-s2` holds an uncommitted
+  revision already landed as 723a851). Open items are issue 16. Operator
+  interventions this run: 1 (the dedupe line, as the Charter planned).
+- **Director handoff** (as last updated during the run): active director `nas-fix-dir0` (generation 0). Relay:
   session "Film folder renaming to Title (Year)", address
   `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake
   (fcf2c56); `rename` and `dedupe` trust a folder whose `overrides.csv` row
@@ -314,6 +326,7 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
 Operator interventions by run:
 - 2026-12-16 nas-dir1 interventions=3
 - 2026-12-16 nas-ren-dir0 interventions=5
+- 2026-12-16 nas-fix-dir0 interventions=1
 
 ## Current state (2026-12-15, after the re-org)
 
@@ -585,8 +598,9 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
 - Resolved by the fix run above: the doubtful and unmatched skips got
   `overrides.csv` rows (28 corrected, 31 confirming or already present) and
   were looked up again; 24 whose genre changed were moved and 54 renamed.
-  Of the other 5 with a row: the two To Live and Die in L.A. copies wait on
-  the dedupe (see the fix run); John Wick 3 is a collision (a second copy is
+  Of the other 5 with a row: To Live and Die in L.A.: the 720p copy was
+  deleted by `dedupe --apply` and the 1080p copy renamed `To Live and Die
+  in L.A. (1985)` (see the fix run); John Wick 3 is a collision (a second copy is
   already named for the film); Dune Part 3 and Assassins Creed are no longer
   at their recorded paths. Still skipped: Hansel and Gretel Witch Hunters
   (operator: "skip Hansel"; still matched to the 2013 "Hansel and Gretel"),
@@ -596,7 +610,7 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
   1996). The 900 folders of the first rename used the same source.
 - Duplicates still listed by `dedupe`: John Wick 3, The Running Man,
   Thunderbolts v1/v2 (no readable resolution), San Andreas (both copies
-  removed by the operator). To Live and Die in L.A.: see the fix run.
+  removed by the operator). To Live and Die in L.A. is resolved (see the fix run).
 - Stale records: the films the operator removed by hand (Willow, Lucy, Nope,
   Project Power, Real Steel, San Andreas), `Action/Assassins.Creed.2016...`
   (gone from the share; not renamed or deleted by the run) and
@@ -607,8 +621,9 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
   hand for Pokémon). `rename` should record the name as the share lists it.
 - `write_csv` rewrites LF CSVs with CRLF line ends (contents unchanged).
 - Leftover worktrees: `nas-ren-s2` (an uncommitted revision already landed
-  as 723a851), `nas-ren-s3`, `nas-ren-s4` (locked by stopped sessions);
-  remove with `claude rm` or `git worktree remove`.
+  as 723a851) and `nas-dir1-docs`, both locked by processes no longer
+  running (`nas-ren-s3` and `nas-ren-s4` are gone); remove with
+  `git worktree unlock` then `git worktree remove` from the main checkout.
 
 ## Decisions for the operator (open)
 
