@@ -1,19 +1,19 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["requests>=2.31"]
+# dependencies = ["requests>=2.31", "openpyxl>=3.1"]
 # ///
-"""NAS media cleanup: one file, films.csv, says which films are on the share, how
+"""NAS media cleanup: one file, films.xlsx, says which films are on the share, how
 they rate and which to purge.
 
-films.csv lives in the workdir. Columns: movie,location,rating,imdb_id,keep.
+films.xlsx lives in the workdir. Columns: location,title,rating,imdb_id,keep.
 One row per film folder; `location` is the folder path relative to the share
 root (the genre folder in it is the genre); `keep` is keep, purge or blank.
 
   scan    list the share (read-only): add a row for each new film folder, re-path
           a row whose folder now sits under another genre, drop rows whose folder
           is gone, and print what changed.
-  lookup  fill in movie, imdb_id and rating from OMDb (key: $OMDB_API_KEY) for
+  lookup  fill in title, imdb_id and rating from OMDb (key: $OMDB_API_KEY) for
           rows missing either. A wrong match is fixed by editing the imdb_id.
   purge   delete the folders of the rows whose keep is purge; dry run unless
           --apply.
@@ -27,7 +27,6 @@ Examples:
 """
 
 import argparse
-import csv
 import os
 import re
 import shutil
@@ -37,6 +36,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+import openpyxl
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -55,10 +55,12 @@ class OmdbQuotaError(Exception):
     """OMDb refused the request because the daily/key quota is spent."""
 
 
-# The workdir holds films.csv and nothing else; it lives outside the repo.
+# The workdir holds films.xlsx (and an old films.csv until it is converted); it lives outside the repo.
 DEFAULT_WORKDIR = Path.home() / "Documents" / "__ai" / "ai_nas"
-FILMS_FILE = "films.csv"
-FIELDS = ["movie", "location", "rating", "imdb_id", "keep"]
+FILMS_FILE = "films.xlsx"
+FIELDS = ["location", "title", "rating", "imdb_id", "keep"]
+OLD_FIELDS = ["movie", "location", "rating", "imdb_id", "keep"]  # old header, converted once
+OLD_FILE = "films.csv"
 
 
 # Release/quality tags that mark the end of the title.
@@ -123,7 +125,7 @@ def is_scan_extra(name: str) -> bool:
 
 
 def nfc(s: str) -> str:
-    """Names compare Unicode-normalised: a share may hand back NFD, a CSV NFC."""
+    """Names compare Unicode-normalised: a share may hand back NFD, the workbook NFC."""
     return unicodedata.normalize("NFC", s)
 
 
@@ -177,7 +179,7 @@ def probe_dir(path, timeout: float = 5) -> str:
     return out[0] if out else "timeout"
 
 
-# ---------------------------------------------------------------------- films.csv
+# ---------------------------------------------------------------------- films.xlsx
 
 def workdir_of(args) -> Path:
     d = Path(args.workdir).expanduser()
@@ -185,27 +187,56 @@ def workdir_of(args) -> Path:
     return d
 
 
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def _convert(header: list, rows: list[list], p: Path) -> list[dict]:
+    if header == OLD_FIELDS:  # old header: movie is now title
+        header = ["title" if h == "movie" else h for h in header]
+    elif header != FIELDS:
+        sys.exit(f"error: {p} must have exactly the columns {','.join(FIELDS)}")
+    return [dict(zip(header, row)) for row in rows]
+
+
 def load_films(workdir: Path, create: bool = False) -> list[dict]:
     p = workdir / FILMS_FILE
-    if not p.exists():
-        if create:
-            return []
-        sys.exit(f"error: {p} is missing - run `scan` first")
-    with p.open(newline="", encoding="utf-8") as fh:
-        reader = csv.DictReader(fh)
-        if reader.fieldnames != FIELDS:
-            sys.exit(f"error: {p} must have exactly the columns {','.join(FIELDS)}")
-        return [{k: (r.get(k) or "") for k in FIELDS} for r in reader]
+    if p.exists():
+        wb = openpyxl.load_workbook(p, read_only=True)
+        try:
+            data = [[_cell(v) for v in r] for r in wb.worksheets[0].iter_rows(values_only=True)]
+        finally:
+            wb.close()
+        data = [r for r in data if any(r)]
+        if not data:
+            sys.exit(f"error: {p} is empty")
+        return _convert(data[0], [(r + [""] * 5)[:5] for r in data[1:]], p)
+    old = workdir / OLD_FILE
+    if old.exists():  # one-time migration; the next save writes films.xlsx
+        import csv
+        with old.open(newline="", encoding="utf-8") as fh:
+            reader = csv.reader(fh)
+            header = next(reader, [])
+            return _convert(header, [(r + [""] * 5)[:5] for r in reader if any(r)], old)
+    if create:
+        return []
+    sys.exit(f"error: {p} is missing - run `scan` first")
 
 
 def save_films(workdir: Path, rows: list[dict]) -> None:
-    p = workdir / FILMS_FILE
-    tmp = p.with_name(p.name + ".tmp")
-    with tmp.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
-    tmp.replace(p)
+    target = (workdir / FILMS_FILE).resolve()  # keep films.xlsx a link into Drive
+    tmp = target.with_name("films.tmp.xlsx")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(FIELDS)
+    for r in sorted(rows, key=lambda r: (r["location"].lower(), r["title"].lower())):
+        ws.append([r[k] for k in FIELDS])
+    wb.save(tmp)
+    tmp.replace(target)
 
 
 # --------------------------------------------------------------------------- scan
@@ -218,13 +249,13 @@ def _scan_watchdog() -> None:
     """A dead SMB link blocks a listing in the kernel and no exception ever comes.
     This thread is independent of the walk: if one folder takes longer than the
     deadline it names the folder and ends the process (non-zero) so the scan
-    never hangs; films.csv is only written after a complete walk."""
+    never hangs; films.xlsx is only written after a complete walk."""
     while True:
         time.sleep(5)
         if _SCAN_WATCH["t"] and time.monotonic() - _SCAN_WATCH["t"] > SCAN_DIR_DEADLINE:
             sys.stderr.write(f"error: listing {_SCAN_WATCH['path']} did not finish in "
                              f"{SCAN_DIR_DEADLINE}s (share stalled?); scan aborted, "
-                             f"films.csv not written\n")
+                             f"films.xlsx not written\n")
             sys.stderr.flush()
             os._exit(2)
 
@@ -238,7 +269,7 @@ def _scan_dir(path: str, out: list, extras: list) -> None:
         with os.scandir(path) as it:
             entries = sorted(it, key=lambda e: e.name)
     except OSError as exc:
-        sys.exit(f"error: cannot list {path}: {exc}; scan aborted, films.csv not written")
+        sys.exit(f"error: cannot list {path}: {exc}; scan aborted, films.xlsx not written")
     vids, subs = [], []
     for e in entries:
         if e.name.startswith("."):
@@ -287,8 +318,8 @@ def cmd_scan(args) -> None:
         found[nfc(folder.relative_to(root).as_posix())] = folder.name
     # A share that is mounted but half-empty must not be taken for the whole share.
     if films and len(found) < len(films) / 2:
-        sys.exit(f"error: scan found only {len(found)} film folders but films.csv has {len(films)} rows; "
-                 f"share looks empty or partly unreachable; films.csv not written")
+        sys.exit(f"error: scan found only {len(found)} film folders but films.xlsx has {len(films)} rows; "
+                 f"share looks empty or partly unreachable; films.xlsx not written")
     have = {nfc(r["location"]) for r in films}
     new = sorted(loc for loc in found if loc not in have)
     stale = [r for r in films if nfc(r["location"]) not in found and nfc(r["location"]) not in multi]
@@ -309,7 +340,7 @@ def cmd_scan(args) -> None:
     drop = set(dropped)
     films = [r for r in films if r["location"] not in drop]
     for loc in new:
-        films.append({"movie": found[loc], "location": loc, "rating": "", "imdb_id": "", "keep": ""})
+        films.append({"title": found[loc], "location": loc, "rating": "", "imdb_id": "", "keep": ""})
     films.sort(key=lambda r: nfc(r["location"]))
     save_films(workdir, films)
     print(f"scanned {len(found)} film folders under {root} in {time.monotonic() - t0:.1f}s; "
@@ -433,16 +464,16 @@ def cmd_lookup(args) -> None:
             if r["imdb_id"]:
                 data = omdb_by_id(session, apikey, r["imdb_id"], cache)
             else:
-                title, year = parse_name(r["movie"])
+                title, year = parse_name(r["title"])
                 data = omdb_lookup(session, apikey, title, year, cache)
             if data.get("Response") == "False":
                 missing += 1
-                print(f"  not found: {r['movie']} ({data.get('Error', '')})")
+                print(f"  not found: {r['title']} ({data.get('Error', '')})")
                 continue
             if not r["imdb_id"]:
                 r["imdb_id"] = data.get("imdbID", "")
             if data.get("Title") and re.fullmatch(r"\d{4}", (data.get("Year") or "")[:4]):
-                r["movie"] = f"{data['Title'].replace(':', ' -')} ({data['Year'][:4]})"
+                r["title"] = f"{data['Title'].replace(':', ' -')} ({data['Year'][:4]})"
             rating = extract(data)
             if rating:
                 r["rating"] = rating
@@ -496,7 +527,7 @@ def cmd_purge(args) -> None:
     films = load_films(workdir)
     rows = [r for r in films if r["keep"] == "purge"]
     if not rows:
-        sys.exit("error: no rows with keep=purge in films.csv")
+        sys.exit("error: no rows with keep=purge in films.xlsx")
     locs = [nfc(Path(r["location"]).as_posix()) for r in films]
     deep = sum(1 for r in rows if len(Path(r["location"]).parts) >= 2)
     todo = []
@@ -519,7 +550,7 @@ def cmd_purge(args) -> None:
     if not args.apply:
         print(f"dry run: {len(todo)} folders would be permanently deleted")
         for r in todo:
-            print(f"  {r['location']}  ({r['movie']}, rating {r['rating'] or '-'})")
+            print(f"  {r['location']}  ({r['title']}, rating {r['rating'] or '-'})")
         print("re-run with --apply to delete")
         return
     done = 0
@@ -537,10 +568,10 @@ def main() -> None:
     p.add_argument("--root", default=str(Path.home() / "mnt" / "video"),
                    help="share root (default ~/mnt/video)")
     p.add_argument("--workdir", default=str(DEFAULT_WORKDIR),
-                   help=f"where films.csv lives (default ~/Documents/__ai/ai_nas)")
+                   help="where films.xlsx lives (default ~/Documents/__ai/ai_nas)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("scan", help="sync films.csv with the film folders on the share (read-only)")
+    s = sub.add_parser("scan", help="sync films.xlsx with the film folders on the share (read-only)")
     s.set_defaults(func=cmd_scan)
 
     lk = sub.add_parser("lookup", help="fill in imdb_id and rating from OMDb")

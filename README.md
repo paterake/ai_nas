@@ -8,18 +8,20 @@ Open: back up the `video` share, or turn on its recycle bin, before any `purge -
 git clone https://github.com/paterake/ai_nas
 ```
 
-`nas_media_cleanup.py` keeps one file, `films.csv`, in the workdir (`--workdir`, default `~/Documents/__ai/ai_nas/`). One row per film folder on the share, with these columns:
+`nas_media_cleanup.py` keeps one file, the workbook `films.xlsx` (first worksheet), in the workdir (`--workdir`, default `~/Documents/__ai/ai_nas/`). One row per film folder on the share, with these columns:
 
-- `movie`: `Title (Year)`.
 - `location`: the folder that holds the video, relative to the share root. Its top folder is the genre.
+- `title`: `Title (Year)`.
 - `rating`: the IMDb rating.
 - `imdb_id`: the IMDb match. To correct a wrong match, edit it and run `lookup` again.
 - `keep`: `keep`, `purge` or blank. Edit this cell to mark a film.
 
+Every write sorts the rows by location, then title (case-insensitive). An old `films.csv` (columns `movie,location,rating,imdb_id,keep`) is read once, converted, and the next write creates `films.xlsx`.
+
 Three commands (the share root defaults to `~/mnt/video`, option `--root`):
 
 - `scan` lists the share (read-only), adds a row for each new film folder, re-paths a row whose folder moved to another genre, drops rows whose folder is gone, and prints what changed.
-- `lookup` fills `movie`, `imdb_id` and `rating` from OMDb (`$OMDB_API_KEY`) for rows that lack them.
+- `lookup` fills `title`, `imdb_id` and `rating` from OMDb (`$OMDB_API_KEY`) for rows that lack them.
 - `purge` lists the rows with `keep` = `purge` (a dry run). `--apply` deletes those folders and their rows. Only the operator runs `purge --apply`.
 
 ```
