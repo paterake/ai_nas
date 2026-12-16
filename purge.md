@@ -12,15 +12,11 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 
 ## Action (1)
 
-- Street Fighter (2026) — IMDb 6.2, RT 42% — `Action/Street Fighter (2026)/Street.Fighter.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4`
-
 ## Adventure (5)
 
 - Chaos Walking (2021) — IMDb 5.7, RT 21% — `Adventure/Chaos Walking (2021) [1080p] [WEBRip] [5.1] [YTS.MX]/Chaos.Walking.2021.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - Extinction (2015) — IMDb 5.8, RT 18% — `Adventure/Extinction.2015.720p.BluRay.H264.AAC-RARBG/Extinction.2015.720p.BluRay.H264.AAC-RARBG.mp4`
 - Robin Hood (2010) — IMDb 6.6, RT 43% — `Adventure/Robin Hood (2010)/RbnHud.2010.BRRip.Unrated.DC_mediafiremoviez.com.mkv`
-- The Dark Tower (2017) — IMDb 5.6, RT 16% — `Adventure/The.Dark.Tower.2017.1080p.BluRay.H264.AAC-RARBG/The.Dark.Tower.2017.1080p.BluRay.H264.AAC-RARBG.mp4`
-- The Huntsman: Winter's War (2016) — IMDb 6.1, RT 19% — `Adventure/The.Huntsman.Winters.War.2016.EXTENDED.720p.BluRay.H264.AAC-RARBG/The.Huntsman.Winters.War.2016.EXTENDED.720p.BluRay.H264.AAC-RARBG.mp4`
 
 ## Animation (4)
 
@@ -43,7 +39,6 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 - Boy Wonder (2010) — IMDb 6.8, RT 57% — `Crime/Boy.Wonder.2010.1080p.BluRay.H264.AAC-RARBG/Boy.Wonder.2010.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Echelon Conspiracy (2009) — IMDb 5.7, RT 0% — `Crime/Echelon.Conspiracys.2009.1080p.BluRay.H264.AAC-RARBG/Echelon.Conspiracys.2009.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Flu (2013) — IMDb 6.6, RT 33% — `Crime/Flu (2013) [1080p] [BluRay] [5.1] [YTS.MX]/Flu.2013.1080p.BluRay.x264.AAC5.1-[YTS.MX].mp4`
-- Guns Akimbo (2020) — IMDb 6.3, RT 53% — `Crime/Guns.Akimbo.2019.1080p.WEBRip.x264-RARBG/Guns.Akimbo.2019.1080p.WEBRip.x264-RARBG.mp4`
 - Hitman's Wife's Bodyguard (2021) — IMDb 6.1, RT 25% — `Crime/The Hitmans Wifes Bodyguard (2021) [1080p] [WEBRip] [5.1] [YTS.MX]/The.Hitmans.Wifes.Bodyguard.2021.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - Let's Be Cops (2014) — IMDb 6.4, RT 18% — `Crime/Let's Be Cops (2014) [1080p]/Lets.Be.Cops.2014.1080p.BluRay.x264.YIFY.mp4`
 - Memory (2022) — IMDb 5.8, RT 29% — `Crime/Memory (2022) [1080p] [WEBRip] [5.1] [YTS.MX]/Memory.2022.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
@@ -67,13 +62,10 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 ## Fantasy (9)
 
 - Bright (2017) — IMDb 6.3, RT 26% — `Fantasy/Bright (2017) [1080p] [YTS.AG]/Bright.2017.1080p.BluRay.x264-[YTS.AG].mp4`
-- Cirque du Freak: The Vampire's Assistant (2009) — IMDb 5.8, RT 38% — `Fantasy/Cirque.Du.Freak.The.Vampires.Assistant.2009.720p.BluRay.H264.AAC-RARBG/Cirque.Du.Freak.The.Vampires.Assistant.2009.720p.BluRay.H264.AAC-RARBG.mp4`
 - God of Thunder (2015) — IMDb 2.4, RT - — `Fantasy/God.of.Thunder.2015.1080p.BluRay.H264.AAC-RARBG/God.of.Thunder.2015.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Mortal Engines (2018) — IMDb 6.1, RT 26% — `Fantasy/Mortal Engines (2018) [WEBRip] [1080p] [YTS.AM]/Mortal.Engines.2018.1080p.WEBRip.x264-[YTS.AM].mp4`
-- Pride and Prejudice and Zombies (2016) — IMDb 5.8, RT 47% — `Fantasy/Pride.And.Prejudice.And.Zombies.2016.1080p.BluRay.H264.AAC-RARBG/Pride.And.Prejudice.And.Zombies.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Renfield (2023) — IMDb 6.4, RT 58% — `Fantasy/Renfield/Renfield.2023.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - The Secret of Moonacre (2009) — IMDb 6.1, RT 24% — `Fantasy/The.Secret.of.Moonacre.2008.1080p.BluRay.H264.AAC-RARBG/The.Secret.of.Moonacre.2008.1080p.BluRay.H264.AAC-RARBG.mp4`
-- Valerian and the City of a Thousand Planets (2017) — IMDb 6.4, RT 47% — `Fantasy/Valerian.and.the.City.of.a.Thousand.Planets.2017.1080p.BluRay.H264.AAC-RARBG/Valerian.and.the.City.of.a.Thousand.Planets.2017.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Warcraft (2016) — IMDb 6.7, RT 29% — `Fantasy/Warcraft.2016.1080p.BluRay.H264.AAC-RARBG/Warcraft.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
 
 ## Horror (18)
@@ -104,17 +96,11 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 
 ## Romance (2)
 
-- Jupiter Ascending (2015) — IMDb 5.3, RT 27% — `Romance/Jupiter Ascending (2015) [1080p]/Jupiter.Ascending.2015.1080p.BluRay.x264.YIFY.mp4`
-- St. Elmo's Fire (1985) — IMDb 6.4, RT 45% — `Romance/St.Elmos.Fire.1985.720p.BluRay.H264.AAC-RARBG/St.Elmos.Fire.1985.720p.BluRay.H264.AAC-RARBG.mp4`
-
 ## Sci-Fi (17)
 
-- 65 (2023) — IMDb 5.4, RT 35% — `Sci-Fi/65/65.2023.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - Beyond White Space (2018) — IMDb 4.5, RT - — `Sci-Fi/Beyond White Space (2018) [WEBRip] [1080p] [YTS.AM]/Beyond.White.Space.2018.1080p.WEBRip.x264-[YTS.AM].mp4`
 - Doomsday (2008) — IMDb 5.9, RT 50% — `Sci-Fi/Doomsday (2008) [1080p]/Doomsday.2008.1080p.BrRip.x264.YIFY.mp4`
-- In Time (2011) — IMDb 6.7, RT 35% — `Sci-Fi/In Time (2011) [1080p]/In.Time.2011.1080p.Brrip.x264.Deceit.YIFY.mp4`
 - Independence Day: Resurgence (2016) — IMDb 5.2, RT 29% — `Sci-Fi/Independence.Day.Resurgence.2016.1080p.BluRay.H264.AAC-RARBG/Independence.Day.Resurgence.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
-- John Carter (2012) — IMDb 6.6, RT 52% — `Sci-Fi/John Carter (2012) [1080p]/John.Carter.2012.1080p.Bluray.x264.YIFY.mp4`
 - Lockout (2012) — IMDb 6.1, RT 37% — `Sci-Fi/Lockout (2012) [1080p]/Lockout.2012.BrRip.x264.1080p.YIFY.mp4`
 - Moonfall (2022) — IMDb 5.2, RT 35% — `Sci-Fi/Moonfall (2022) [1080p] [WEBRip] [5.1] [YTS.MX]/Moonfall.2022.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - Parallel Minds (2020) — IMDb 3.6, RT - — `Sci-Fi/Parallel Minds (2020) [1080p] [WEBRip] [5.1] [YTS.MX]/Parallel.Minds.2020.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
@@ -122,11 +108,8 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 - Robot Overlords (2015) — IMDb 4.6, RT 61% — `Sci-Fi/Robot Overlords (2014) [1080p]/Robot.Overlords.2014.1080p.BluRay.x264.YIFY.mp4`
 - Spacehunter: Adventures in the Forbidden Zone (1983) — IMDb 5.5, RT 33% — `Sci-Fi/Spacehunter.Adventures.in.the.Forbidden.Zone.1983.1080p.BluRay.H264.AAC-RARBG/Spacehunter.Adventures.in.the.Forbidden.Zone.1983.1080p.BluRay.H264.AAC-RARBG.mp4`
 - The Cell (2000) — IMDb 6.4, RT 46% — `Sci-Fi/The.Cell.2000.1080p.BluRay.H264.AAC-RARBG/The.Cell.2000.1080p.BluRay.H264.AAC-RARBG.mp4`
-- The Dog Stars (2026) — IMDb 6.2, RT 42% — `Sci-Fi/The Dog Stars (2026)/The.Dog.Stars.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4`
-- The Faculty (1998) — IMDb 6.6, RT 57% — `Sci-Fi/The Faculty (1998) [1080p]/The.Faculty.1998.1080p.BrRip.x264.BOKUTOX.YIFY.mp4`
 - The Happening (2008) — IMDb 5.0, RT 17% — `Sci-Fi/The Happening (2008) [1080p]/The.Happening.2008.1080p.BrRip.x264.YIFY.mp4`
 - Wolf Man (2025) — IMDb 5.6, RT 47% — `Sci-Fi/Wolf Man (2025) [1080p] [WEBRip] [x265] [10bit] [5.1] [YTS.MX]/Wolf.Man.2025.1080p.WEBRip.x265.10bit.AAC5.1-[YTS.MX].mp4`
 
 ## Thriller (1)
 
-- 6 Underground (2019) — IMDb 6.1, RT 36% — `Thriller/6 Underground (2019) [WEBRip] [1080p] [YTS.LT]/6.Underground.2019.1080p.WEBRip.x264-[YTS.LT].mp4`
