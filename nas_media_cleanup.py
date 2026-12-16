@@ -24,6 +24,9 @@ record per film, library.json in the workdir, keyed on the IMDb id:
   move      move films into <dest>/<Genre>/<folder> (a franchise shared by
             several films nests under its genre; superhero films land in
             <dest>/Superhero/); dry-run unless --apply                -> moves.csv
+  rename    rename each film's release folder to "Title (Year)" (from its
+            record, never the old name); dry-run unless --apply; --undo LOG
+            reverses a run                                           -> renames.csv
   purge     delete the unticked films listed in purge.md (dry-run unless --apply)
             and append each deletion to                                -> purged.csv
 
@@ -53,6 +56,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
@@ -1811,6 +1815,17 @@ def row_genre(r: dict) -> str:
     return pick_genre(split_genres(r.get("genres", ""))) or r.get("main_genre", "")
 
 
+def franchise_folder_names(rows: list[dict]) -> set[str]:
+    """Lower-cased folder names a series can have: such a folder is not a film's own."""
+    names = set()
+    for r in rows:
+        fr = (r.get("franchise") or "").strip()
+        if fr:
+            names.update({fr.lower(), clean_series(fr).lower(),
+                          safe_name(fr).lower(), safe_name(clean_series(fr)).lower()})
+    return names
+
+
 def cmd_move(args) -> None:
     workdir = workdir_of(args)
     lib = load_library(workdir)
@@ -1822,12 +1837,7 @@ def cmd_move(args) -> None:
     dest_root = Path(args.dest).expanduser()
     series_genre = series_genres(rows)
     by_folder, nested = index_rows(rows)
-    franchise_names = set()
-    for r in rows:
-        fr = (r.get("franchise") or "").strip()
-        if fr:
-            franchise_names.update({fr.lower(), clean_series(fr).lower(),
-                                    safe_name(fr).lower(), safe_name(clean_series(fr)).lower()})
+    franchise_names = franchise_folder_names(rows)
 
     # First pass: where each film goes (genre, series), and every folder that is a
     # destination parent, so none of those can be picked up as a film unit.
@@ -1900,6 +1910,293 @@ def cmd_move(args) -> None:
     finally:
         save_library(workdir, lib)      # the library always follows what was moved
     print(f"moved {done} items into {dest_root}")
+
+
+# -------------------------------------------------------------------------- rename
+
+RENAME_LOG = "renames.csv"
+RENAME_LOG_FIELDS = ["renamed_at", "action", "src", "dest", "imdb_id"]
+RENAME_REPORT = "rename_report.csv"
+RENAME_REPORT_FIELDS = ["status", "reason", "src", "dest", "title", "year", "imdb_id"]
+BAD_FOLDER_CHARS = re.compile(r'[\\*?"<>|:/\x00-\x1f]')
+# Audit history stays as written; the rename's own files are not path records.
+RENAME_KEEP_CSVS = {"purged.csv", RENAME_LOG, RENAME_REPORT}
+
+
+def fs_clean(name: str) -> str:
+    """Folder-safe form of a title, close to the Plex `Title (Year)` convention.
+
+    Rules: a colon or slash (with the spaces around it) becomes " - "; runs of
+    spaces collapse; trailing dots and spaces go. Everything else, including
+    punctuation such as "Se7en" or "Mr. & Mrs.", is kept as is. A name that still
+    holds \\ * ? " < > | or a control character after this is not renamed
+    (`skip-chars`) rather than changed further.
+    """
+    name = re.sub(r"\s*[:/]\s*", " - ", name)
+    return re.sub(r"\s+", " ", name).strip().rstrip(". ")
+
+
+def rename_target(row: dict) -> tuple[str | None, str]:
+    """(new folder name, "") for a confident movie match, else (None, reason)."""
+    if row.get("status") == "tv":
+        return None, "skip-tv"
+    if row.get("status") not in ("matched", "no_genre"):
+        return None, "skip-no-match"
+    title, year = (row.get("matched_title") or "").strip(), (row.get("matched_year") or "").strip()
+    if not title or not re.fullmatch(r"\d{4}", year):
+        return None, "skip-no-match"
+    if match_doubt(row):
+        return None, "skip-doubt"
+    name = fs_clean(f"{title} ({year})")
+    if BAD_FOLDER_CHARS.search(name):
+        return None, "skip-chars"
+    return name, ""
+
+
+def name_present(path: Path) -> bool:
+    """True when the parent folder holds an entry named exactly like `path` (case
+    matters; Unicode NFC/NFD forms count as the same name).
+
+    On a case-insensitive share os.path.exists still finds the old spelling after a
+    case-only rename; the listing does not."""
+    want = unicodedata.normalize("NFC", path.name)
+    try:
+        return any(unicodedata.normalize("NFC", n) == want for n in os.listdir(path.parent))
+    except OSError:
+        return False
+
+
+def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]]) -> list[dict]:
+    """One plan row per film unit: status rename | ok | repair | skip-*.
+
+    `repair` is a folder this tool already renamed (its log row is in `logged`)
+    whose records were not updated before a stop; only the records follow."""
+    by_folder, nested = index_rows(rows)
+    franchise_names = franchise_folder_names(rows)
+    units: dict[Path, dict] = {}
+    for r in rows:
+        video = Path(r["path"])
+        unit = unit_of(video, root, by_folder, nested)
+        units.setdefault(unit, {"row": r, "folder": unit != video})
+    plan = []
+    for unit, u in units.items():
+        r = u["row"]
+        rec = {"status": "", "reason": "", "src": str(unit), "dest": "",
+               "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
+               "imdb_id": r.get("imdb_id", "")}
+        if r.get("status") == "tv" or is_tv(unit):
+            rec["status"] = "skip-tv"
+        elif not u["folder"] or unit.name.lower() in franchise_names:
+            rec["status"] = "skip-not-a-release-folder"
+        else:
+            name, why = rename_target(r)
+            if name is None:
+                rec["status"] = why
+            else:
+                rec["dest"] = str(unit.parent / name)
+                rec["status"] = "ok" if unit.name == name else "rename"
+        plan.append(rec)
+    # Collisions: two units wanting one name (case-insensitive, as the share is), or
+    # a target that is already another folder on disk.
+    wanted: dict[tuple[str, str], int] = {}
+    for p in plan:
+        if p["status"] in ("rename", "ok"):
+            k = (str(Path(p["dest"]).parent), Path(p["dest"]).name.lower())
+            wanted[k] = wanted.get(k, 0) + 1
+    for p in plan:
+        if p["status"] != "rename":
+            continue
+        src, dest = Path(p["src"]), Path(p["dest"])
+        if wanted[(str(dest.parent), dest.name.lower())] > 1:
+            p["status"], p["reason"] = "skip-collision", "another film gets the same name"
+        elif not name_present(src):
+            if (p["src"], p["dest"]) in logged and name_present(dest):
+                p["status"] = "repair"          # renamed on disk, records not yet updated
+            else:
+                p["status"], p["reason"] = "skip-missing", "old name gone; not renamed by this tool"
+        elif dest.exists() and not os.path.samefile(src, dest):
+            p["status"], p["reason"] = "skip-collision", "target folder already exists"
+    return plan
+
+
+def rename_folder(src: Path, dest: Path) -> None:
+    """Rename a folder in place; a case-only change goes through a temporary name."""
+    if src.name.lower() == dest.name.lower():
+        tmp = src.with_name(f".rename-{os.getpid()}-{src.name}")
+        os.rename(src, tmp)
+        try:
+            os.rename(tmp, dest)
+        except OSError:
+            os.rename(tmp, src)
+            raise
+    else:
+        os.rename(src, dest)
+
+
+def rewrite_overrides(path: Path, lib: dict, old: str, new: str) -> None:
+    """Follow a folder rename in overrides.csv, which keys on the folder name.
+
+    The `name` cell old -> new, unless another folder still carries the old name
+    (then the row is copied). The file is untouched when nothing matches."""
+    if not path.exists():
+        return
+    # Edited line by line so only the name cell changes: the file's other bytes
+    # (quoting, per-row line endings) stay as the operator left them.
+    lines = path.read_text(newline="").splitlines(keepends=True)
+
+    def split_name(line: str) -> tuple[str, str]:
+        """(first cell, the rest of the line from the comma on)."""
+        if line.startswith('"'):
+            i = 1
+            while i < len(line):
+                if line[i] == '"':
+                    if line[i + 1:i + 2] == '"':
+                        i += 2
+                        continue
+                    break
+                i += 1
+            return line[1:i].replace('""', '"'), line[i + 1:]
+        i = line.find(",")
+        return (line[:i], line[i:]) if i >= 0 else (line.rstrip("\r\n"), line[len(line.rstrip("\r\n")):])
+
+    def cell(text: str) -> str:
+        return '"' + text.replace('"', '""') + '"' if re.search(r'[,"\r\n]', text) else text
+
+    cells = [split_name(l) for l in lines[1:]]
+    if not any(c[0].strip() == old for c in cells):
+        return
+    shared = any(Path(f["path"]).parent.name == old
+                 for rec in lib["films"].values() for f in rec["files"])
+    has_new = any(c[0].strip() == new for c in cells)
+    out = lines[:1]
+    for line, (name, rest) in zip(lines[1:], cells):
+        if name.strip() != old:
+            out.append(line)
+        elif shared:
+            out.append(line)
+            if not has_new:
+                out.append(cell(new) + (rest if rest.endswith("\n") else rest + "\n"))
+                has_new = True
+        elif not has_new:
+            out.append(cell(new) + rest)
+            has_new = True
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("".join(out), newline="")
+    tmp.replace(path)
+
+
+def follow_rename(workdir: Path, lib: dict, src: str, dest: str) -> None:
+    """Point every path record at a renamed folder (src -> dest)."""
+    rewrite_library_paths(lib, src, dest)
+    for csv_path in sorted(workdir.glob("*.csv")):
+        if csv_path.name in RENAME_KEEP_CSVS or csv_path.name.startswith("moves.applied"):
+            continue
+        rewrite_paths(csv_path, src, dest)
+    rewrite_purge_list(PURGE_LIST, src, dest)
+    rewrite_overrides(workdir / "overrides.csv", lib, Path(src).name, Path(dest).name)
+    save_library(workdir, lib)
+
+
+def read_rename_log(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open(newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def log_rename(workdir: Path, action: str, src: str, dest: str, imdb_id: str) -> None:
+    log = workdir / RENAME_LOG
+    new = not log.exists()
+    with log.open("a", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=RENAME_LOG_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({"renamed_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "action": action,
+                    "src": src, "dest": dest, "imdb_id": imdb_id})
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def cmd_rename(args) -> None:
+    """Rename release folders to `Title (Year)`, from the film's record in library.json.
+
+    Dry run unless --apply. Only a folder that is one film's release folder is
+    renamed (the same unit move uses); loose files, folders of several films,
+    episodes, and films without a confident match are listed, not touched.
+    Writes rename_report.csv, and renames.csv logs every rename (append-only).
+    --undo LOG reverses the renames in that log, newest first."""
+    workdir = workdir_of(args)
+    lib = load_library(workdir)
+    if args.undo:
+        return undo_renames(args, workdir, lib)
+    rows = library_rows(lib)
+    if not rows:
+        sys.exit("error: library.json is empty - run scan/enrich first")
+    root = (Path(args.source).expanduser() if args.source
+            else Path(os.path.commonpath([r["path"] for r in rows])))
+    plan = plan_renames(rows, root, {(r["src"], r["dest"]) for r in read_rename_log(workdir / RENAME_LOG)
+                                     if r.get("action") == "rename"})
+    write_csv(workdir / RENAME_REPORT, plan, RENAME_REPORT_FIELDS)
+    counts: dict[str, int] = {}
+    for p in plan:
+        counts[p["status"]] = counts.get(p["status"], 0) + 1
+    todo = [p for p in plan if p["status"] in ("rename", "repair")]
+    for p in todo:
+        print(f"  {Path(p['src']).name}  ->  {Path(p['dest']).name}"
+              + ("   (already renamed on disk; records only)" if p["status"] == "repair" else ""))
+    print(f"to rename: {counts.get('rename', 0)}   records only: {counts.get('repair', 0)}   "
+          f"already correct: {counts.get('ok', 0)}")
+    skipped = [p for p in plan if p["status"].startswith("skip-")]
+    for reason in sorted({p["status"] for p in skipped}):
+        group = [p for p in skipped if p["status"] == reason]
+        print(f"{reason}: {len(group)}")
+        for p in group:
+            print(f"  {p['src']}" + (f"  [{p['reason']}]" if p["reason"] else ""))
+    print(f"wrote {workdir / RENAME_REPORT}")
+    if not args.apply:
+        print("dry run; re-run with --apply to rename")
+        return
+    done = 0
+    for p in todo:
+        src, dest = Path(p["src"]), Path(p["dest"])
+        if p["status"] == "rename":
+            try:
+                rename_folder(src, dest)
+            except OSError as e:
+                print(f"  failed: {src}: {e}", file=sys.stderr)
+                continue
+            log_rename(workdir, "rename", p["src"], p["dest"], p["imdb_id"])
+            done += 1
+        follow_rename(workdir, lib, p["src"], p["dest"])
+    print(f"renamed {done} folders")
+
+
+def undo_renames(args, workdir: Path, lib: dict) -> None:
+    log = Path(args.undo).expanduser()
+    if not log.exists():
+        sys.exit(f"error: {log} is missing")
+    entries = [r for r in read_rename_log(log) if r.get("action") == "rename"]
+    done = 0
+    for r in reversed(entries):
+        src, dest = Path(r["src"]), Path(r["dest"])
+        if not name_present(dest):
+            print(f"  skip (not on disk, or already undone): {dest}")
+            continue
+        if name_present(src):
+            print(f"  skip (old name is taken): {src}")
+            continue
+        print(f"  {dest.name}  ->  {src.name}")
+        if not args.apply:
+            continue
+        try:
+            rename_folder(dest, src)
+        except OSError as e:
+            print(f"  failed: {dest}: {e}", file=sys.stderr)
+            continue
+        log_rename(workdir, "undo", r["dest"], r["src"], r.get("imdb_id", ""))
+        follow_rename(workdir, lib, r["dest"], r["src"])
+        done += 1
+    print(f"undone {done} folders" if args.apply else "dry run; re-run with --apply to undo")
 
 
 # --------------------------------------------------------------------------- purge
@@ -2167,6 +2464,12 @@ def main() -> None:
     m.add_argument("--source", help="scan root (to tell loose files from per-film folders)")
     m.add_argument("--apply", action="store_true", help="actually move (default is a dry run)")
     m.set_defaults(func=cmd_move)
+
+    rn = sub.add_parser("rename", help="rename release folders to Title (Year) from library.json")
+    rn.add_argument("--source", help="scan root (to tell loose files from per-film folders)")
+    rn.add_argument("--apply", action="store_true", help="actually rename (default is a dry run)")
+    rn.add_argument("--undo", metavar="LOG", help="reverse the renames in this log (renames.csv), newest first")
+    rn.set_defaults(func=cmd_rename)
 
     g = sub.add_parser("summary", help="count films per genre")
     g.set_defaults(func=cmd_summary)

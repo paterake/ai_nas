@@ -21,6 +21,7 @@ Commands (`--help` on each lists its options):
 - `report` writes `purge.md`, `low_rated.csv` and `low_rated_collections.csv`; `--list-unmatched` also prints films OMDb did not find.
 - `tidy --source` strips everything but video and subtitle files from film folders; dry run unless `--apply`.
 - `move --dest` moves films into genre folders; dry run unless `--apply`.
+- `rename --source` renames each film's release folder to `Title (Year)`, built from its matched title and year in `library.json`; dry run unless `--apply`. Loose files, folders of several films, episodes, unmatched or doubtful matches and name collisions are skipped and listed (also in `rename_report.csv`). Every rename is appended to `renames.csv` and followed in `library.json`, the workdir CSVs, `purge.md` (ticks kept) and `overrides.csv`. `rename --undo renames.csv` reverses a log, newest first; dry run unless `--apply`.
 - `summary` counts films per genre.
 - `purge --source` deletes the films in `purge.md`; dry run unless `--apply`. Only the operator runs `purge --apply`.
 
