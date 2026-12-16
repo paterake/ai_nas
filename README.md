@@ -10,8 +10,22 @@ NAS-related work (Synology DS920+).
 git clone https://github.com/paterake/ai_nas
 ```
 
-Script: `nas_media_cleanup.py` (`uv run nas_media_cleanup.py <subcommand>`; pipeline `scan → enrich → franchise → report → tidy → move → purge`, see `todo/backlog.md`). Every step reads and writes one local record per film, `library.json` in the workdir (default `~/Documents/__ai/ai_nas/`), keyed on the IMDb id; `migrate` builds it once from the older `films_enriched.csv`, `overrides.csv` and the lookup caches. `enrich` looks up only films with no match yet (`--refresh` redoes all). Hand-set fields live under a film's `manual` key in `library.json` (`genre`, `series`, `decision`) and are never overwritten.
+Script: `nas_media_cleanup.py` (`uv run nas_media_cleanup.py <subcommand>`; pipeline `scan → enrich → franchise → report → tidy → move → purge`; open work is in `todo/backlog.md`). Global options: `--workdir` (where `library.json`, caches and CSV outputs live) and `--purge-list` (see below). Every step reads and writes one local record per film, `library.json` in the workdir (default `~/Documents/__ai/ai_nas/`), keyed on the IMDb id; `migrate` builds it once from the older `films_enriched.csv`, `overrides.csv` and the lookup caches. `enrich` looks up only films with no match yet (`--refresh` redoes all). Hand-set fields live under a film's `manual` key in `library.json` (`genre`, `series`, `decision`) and are never overwritten.
 
-`purge.md` is the purge list `report` writes: every low-rated candidate is a checkbox line. Tick `- [x]` to keep a film; the tick is remembered in `library.json` and the film moves to the Kept section on the next `report`. To purge a film the rating rule did not pick, add its name or path under "Add to purge". `purge` deletes only the unticked films (dry run unless `--apply`). `--purge-list <file>` points `report` and `purge` at another list.
+Commands (`--help` on each lists its options):
+
+- `migrate` one-off build of `library.json` from the older CSVs and caches (`--force` rebuilds).
+- `scan` lists film folders under `--source` (or mounts the share with `--mount --host --share [--subpath]`); new folders get a record, existing films keep theirs.
+- `enrich` looks up identity, ratings and genre on OMDb, then TMDB/TVDB when keys are set; `--refresh` redoes every film.
+- `franchise` tags films with their Wikidata series and superhero flag.
+- `report` writes `purge.md`, `low_rated.csv` and `low_rated_collections.csv`; `--list-unmatched` also prints films OMDb did not find.
+- `tidy --source` strips everything but video and subtitle files from film folders; dry run unless `--apply`.
+- `move --dest` moves films into genre folders; dry run unless `--apply`.
+- `summary` counts films per genre.
+- `purge --source` deletes the films in `purge.md`; dry run unless `--apply`. Only the operator runs `purge --apply`.
+
+`purge.md` is the purge list `report` writes: every low-rated candidate is a checkbox line. Tick `- [x]` to keep a film; the tick is remembered in `library.json` and the film moves to the Kept section on the next `report`. To purge a film the rating rule did not pick, add its name or path as an unticked line under the "Add to purge" section; `report` matches it to a film and records the decision. Ticks are carried forward by `report`; unticking a film under Kept makes it a candidate again. `purge` deletes only the unticked films. `--purge-list <file>` points `report` and `purge` at another list.
 
 Overrides: put `overrides.csv` (columns `name,title,year,imdb_id`, plus an optional `franchise`) in the workdir to correct a film that `enrich` gets wrong, or to put a film in a series Wikidata misses. `name` is the release folder or file name; an `imdb_id` is looked up on OMDb directly, otherwise the corrected title and year are searched. Episodes (`SxxEyy`, season folders) get status `tv` and are left alone by `move`, `purge` and `tidy`.
+
+`todo/backlog.md` holds the open work and the record of each run.

@@ -34,6 +34,7 @@ Video Station and the DS video app were retired in recent DSM 7 releases (7.2.2 
 
 - **Synology Media Server (DLNA)** — installed from Package Center; the Samsung TV browses the NAS natively as a connected device with no TV-side app. Folders must be selected explicitly in Browsing Settings before they appear. No posters/metadata.
 - **Plex Media Server** — installed for a richer UI and transcoding. Claimed to the Plex account and reachable at `192.168.68.59:32400`.
+  - Plex library settings (libraries, folders, scan options) could not be read without logging in: recording them is an operator step.
 
 Notes that bit during setup:
 
