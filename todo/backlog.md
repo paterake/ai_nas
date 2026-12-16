@@ -57,6 +57,24 @@ planning 0 moves and the same 72-film `purge.md`, needs autoMode.allow entry:
 no. (c) kept first-hand: Plex, renames, `purge --apply`, any delete of share
 data, the backup and the DSM user, and any change to agent controls (.claude, CLAUDE.md, hooks, settings).
 
+- **Run ended 2026-12-16** by `nas-dir1` (generation 1), which took over
+  from `nas-dir0` (handover confirmed by both; `nas-dir0` stopped and
+  removed). Landed by `nas-dir1`: `purge.md` in the checkbox format
+  (8b4ed64: `report` listed 75 candidates, the same 60 films unticked, the
+  operator's 15 keeps ticked under Kept; `purge` dry run 60); slice 5,
+  housekeeping (e676140: README notes on the commands, `library.json`,
+  `purge.md` checkboxes and `todo/`; the Plex library settings could not be
+  read without logging in, so `setup.md` records them as an operator step).
+  Validators at the end: `move` dry run 0, `tidy` dry run 0, `purge` dry run
+  60. Teardown: worker sessions, worktrees and branches removed, except the
+  slice 2b worktree `.claude/worktrees/s2b-stakeland` (session decbb176),
+  kept because it holds the unstaged, superseded `purge.md` edit noted below;
+  removing it is left to the operator. Still open, all with the operator:
+  issue 13 (backup or recycle bin before the next purge), a non-admin DSM user
+  (Housekeeping), recording the Plex library settings, the Plex and rename
+  decisions, `purge --apply` after reviewing `purge.md`, and a full scan once
+  the share lists reliably (gotchas below). The handoff text below is kept as
+  written by `nas-dir0`.
 - **Director handoff**: active director `nas-dir0` (generation 0), handing
   off to `nas-dir1` (generation 1). Relay: session "NAS film library tidy
   cleanup", address `uds:/tmp/cc-socks/68869.sock`.
@@ -123,6 +141,9 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
   the operator's hand edit of `purge.md`, 15 films kept; the keep/purge
   checkbox scope item for slice 4, one question and two answers).
   Charter: as quoted in this section; the successor's brief repeats it.
+
+Operator interventions by run:
+- 2026-12-16 nas-dir1 interventions=3
 
 ## Current state (2026-12-15, after the re-org)
 
@@ -498,7 +519,9 @@ or any other movie rating?" Then "yes add it to the todo".
   non-admin DSM user with read/write on `video` only.
 - `README.md` should mention the script, `purge.md` and `todo/`; `setup.md`
   should record the Plex library settings (including whether automatic
-  collections is on).
+  collections is on). Done 2026-12-16 for `README.md` (e676140); the Plex
+  settings could not be read without logging in, so recording them is an
+  operator step (noted in `setup.md`).
 
 Done from the 2026-12-15 code review (folded in from `review_followups.md`):
 most-specific genre (`GENRE_RANK`), one genre per series, the loose-file unit
