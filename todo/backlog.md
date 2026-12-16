@@ -5,6 +5,71 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 → report → tidy → move → purge`). Runtime data lives in the dataplane at
 `~/Documents/__ai/ai_nas/`.
 
+## Run 2026-12-16: rename film folders to `Title (Year)` (director run)
+
+Operator, 2026-12-16, in the relay session "Film folder renaming to Title
+(Year)": "ok new cold start session prompt for a relay to do this work", where
+this work is renaming the film folders on the share to a clean `Title (Year)`,
+e.g. `Split.2016.1080p.BluRay.H264.AAC-RARBG` → `Split (2017)`. It closes the
+decision "Rename folders to `Title (Year)`?" under Decisions for the operator.
+
+Relayed operator answer (relay session "Film folder renaming to Title (Year)",
+2026-12-16 19:29 GMT), to "Renaming film folders to Title (Year): when may the
+director run the real rename (--apply) on the share?" with the options "Ask me
+first" / "Pre-approve if clean: Director may run --apply without asking if the
+dry run shows no collisions and the share lists reliably. Problem films are
+skipped and listed.": "Pre-approve if clean".
+
+Scope: a `rename` step in `nas_media_cleanup.py`, dry run by default,
+`--apply` to rename; release folders only, never genre or series folders;
+title and year from the film's `library.json` record, not the old folder name.
+Every path record follows each rename: `library.json`, the CSVs in the workdir
+and `purge.md` with the operator's ticks kept. Name collisions (two copies of
+one film), characters not allowed in folder names and films with no confident
+match are listed in the dry-run report and not renamed. A rename log makes
+every rename reversible; the reverse is proven on a local mirror of the folder
+tree before any `--apply` on the share. README documents the command; this
+decision is closed when done.
+
+Charter: (a) delete classes beyond the standing ones: none; no deletes of
+share data (a rename is not a delete); needs autoMode.allow entry: no.
+(b) delegated: run rename `--apply` on the share, limit: the dry run lists no
+collisions, the share lists reliably (checked just before), the reverse was
+proven on a copy, problem films are skipped and listed, and afterwards `move`
+dry run 0, `tidy` dry run 0, `purge` dry run unchanged (60) with the
+operator's ticks kept; needs autoMode.allow entry: no. Design choices inside
+the rename step (log format, name cleaning rules, report layout), limit: as
+above; needs autoMode.allow entry: no. (c) kept first-hand: any `--apply` when
+the dry run has collisions or the share does not list reliably (sent as a
+DECISION); Plex; `purge --apply` (never run); any delete of share data; the
+backup or recycle bin and the DSM user (issue 13); any change to agent
+controls (.claude, CLAUDE.md, hooks, settings).
+
+- **Director handoff**: active director `nas-ren-dir0` (generation 0). Relay:
+  session "Film folder renaming to Title (Year)", address
+  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake. Next, in
+  order: (1) slice 1, the `rename` command (dry run, `--apply`, rename log,
+  `--undo` from the log, path follow-through in `library.json`, workdir CSVs
+  and `purge.md`), proven on a local mirror of the folder tree including the
+  reverse; (2) director checks the share lists reliably, runs the dry run on
+  the share, and runs `--apply` only inside Charter (b), else a DECISION;
+  (3) director re-runs `move`, `tidy`, `purge` dry runs (0, 0, 60); (4) slice
+  2, README and closing the decision (may fold into slice 1); (5) end of run
+  with an END REPORT that recommends issue 13 (backup or recycle bin) before
+  the `--apply`. One background Sonnet worker per slice in its own worktree
+  (each brief tells it to call EnterWorktree with a name first; briefs say
+  "commit with no -a and no paths"), landed by exact-SHA fast-forward after
+  reviewer PASS on the staged tree. No slice commits a regenerated
+  `purge.md`; only the director changes it. Gotchas: as in the previous run's
+  handoff below (public repo, OMDb key only in `zsh -ic`, share listing
+  hangs). The slice 2b worktree `s2b-stakeland` no longer shows in
+  `git worktree list`; the docs worktree `nas-dir1-docs` (locked) is from the
+  previous run and left alone. Failed approaches: none yet. Depends on:
+  `nas_media_cleanup.py`, `todo/backlog.md`, `README.md`, `purge.md`.
+  Authority order: the operator's latest quoted words, then the decisions
+  recorded here, then these next steps. Operator interventions this run: 1
+  (the `--apply` pre-approval above). Charter: as quoted above.
+
 ## Run 2026-12-16: close the open issues (director run)
 
 Operator, 2026-12-16 00:14 GMT, in the relay session "NAS film library tidy
