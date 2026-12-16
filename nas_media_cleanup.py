@@ -236,39 +236,155 @@ def workdir_of(args) -> Path:
     return d
 
 
+# Scan-only side-file names (samples, trailers, extras). Deliberately separate from
+# SKIP_NAMES, which is tidy's delete rule. Matched against a whole lowercased stem
+# or folder name; "extra" counts only as the entire name.
+SCAN_EXTRAS = re.compile(
+    r"(?:.*[-._ ])?(?:sample|smpl|trailer|featurettes?|behind[-._ ]the[-._ ]scenes|extras)(?:[-._ ].*)?|extra",
+    re.I,
+)
+
+
+def is_scan_extra(name: str) -> bool:
+    """True for a sample/trailer/extras file stem or folder name. A name that
+    carries a year is a release (e.g. "Trailer Park Boys (2006)"), so there the
+    extras word only counts after the last year ("Film.1989.sample")."""
+    name = name.strip()
+    if not SCAN_EXTRAS.fullmatch(name):
+        return False
+    years = list(YEAR_ANY.finditer(name))
+    if not years:
+        return True
+    return bool(SCAN_EXTRAS.fullmatch(name[years[-1].end():].strip(" -._()[]")))
+
+
+SCAN_DIR_DEADLINE = 120  # seconds one folder listing may take before the scan aborts
+_SCAN_WATCH: dict = {"path": "", "t": 0.0}
+
+
+def _scan_watchdog() -> None:
+    """A dead SMB link blocks a listing in the kernel and no exception ever comes.
+    This thread is independent of the walk: if one folder takes longer than the
+    deadline it names the folder and ends the process (non-zero) so the scan
+    never hangs; films.csv is only written after a complete walk."""
+    while True:
+        time.sleep(5)
+        if _SCAN_WATCH["t"] and time.monotonic() - _SCAN_WATCH["t"] > SCAN_DIR_DEADLINE:
+            sys.stderr.write(f"error: listing {_SCAN_WATCH['path']} did not finish in "
+                             f"{SCAN_DIR_DEADLINE}s (share stalled?); scan aborted, "
+                             f"films.csv not written\n")
+            sys.stderr.flush()
+            os._exit(2)
+SCAN_TV = re.compile(r"s\d{1,2}e\d{1,3}|season[ ._-]?\d+", re.I)
+
+
+def _scan_dir(path: str, skip: Path | None, out: list, extras: list) -> None:
+    """Depth-first os.scandir walk. Entry types come from the directory listing,
+    so there is no per-file stat (slow over SMB). Appends (dir, [video names])
+    for every folder that directly holds a film video."""
+    _SCAN_WATCH["path"], _SCAN_WATCH["t"] = path, time.monotonic()
+    try:
+        with os.scandir(path) as it:
+            entries = sorted(it, key=lambda e: e.name)
+    except OSError as exc:
+        sys.exit(f"error: cannot list {path}: {exc}; scan aborted, films.csv not written")
+    vids, subs = [], []
+    for e in entries:
+        if e.name.startswith("."):
+            continue
+        if e.is_dir(follow_symlinks=False):
+            if skip and Path(e.path) == skip:
+                continue
+            subs.append(e)
+        elif Path(e.name).suffix.lower() in VIDEO_EXTS:
+            stem = Path(e.name).stem.strip()
+            if SKIP_NAMES.match(stem) or is_scan_extra(stem):
+                extras.append(e.path)
+                continue
+            vids.append(e.name)
+    if vids:
+        out.append((path, vids))
+    for e in subs:
+        if is_scan_extra(e.name):
+            extras.append(e.path)
+            continue
+        _scan_dir(e.path, skip, out, extras)
+
+
 def cmd_scan(args) -> None:
+    t0 = time.monotonic()
     root = resolve_root(args)
     dest = Path(args.dest).expanduser().resolve() if args.dest else None
-    rows, skipped = [], 0
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.suffix.lower() not in VIDEO_EXTS:
-            continue
-        if dest and dest in p.parents:
-            continue
-        if any(part.startswith(".") for part in p.relative_to(root).parts):
-            continue
-        if SKIP_NAMES.match(p.stem.strip()):
-            skipped += 1
-            continue
-        title, year = parse_name(p.stem)
-        # The folder often carries the title/year the file name omits (e.g. a
-        # file named only "720p-...-ac3.mkv" inside "Race 2 - ... - AC3 [DDR]").
-        if not title or not year:
-            ft, fy = parse_name(p.parent.name)
-            if not title and ft:
-                title, year = ft, year or fy
-            elif ft and fy and len(ft) >= len(title):
-                title, year = ft, fy
-        if not title:
-            skipped += 1
-            continue
-        rows.append({"path": str(p), "filename": p.name, "title": title, "year": year or ""})
-    out = workdir_of(args) / "films.csv"
+    workdir = workdir_of(args)
+    out = workdir / "films.csv"
+    # Carry existing parses forward by video path so enrich cache keys and
+    # overrides keep matching the films already looked up.
+    known: dict[str, tuple[str, str]] = {}
+    for name in ("films_enriched.csv", "films.csv"):
+        f = workdir / name
+        if f.exists():
+            for r in csv.DictReader(f.open()):
+                known.setdefault(r["path"], (r["title"], r["year"]))
+    folders: list = []
+    extras: list = []
+    threading.Thread(target=_scan_watchdog, daemon=True).start()
+    _scan_dir(str(root), dest, folders, extras)
+    _SCAN_WATCH["t"] = 0.0  # walk finished: stand the watchdog down
+    rows, review, skipped = [], [], 0
+    review += [(x, "skipped as extras/sample") for x in extras]
+    for d, vids in folders:
+        folder = Path(d)
+        loose = folder == root or folder.parent == root  # genre/series folder level
+        ft, fy = parse_name(folder.name)
+        parsed = {}
+        file_keys = {(t.lower(), y or "") for t, y in (parse_name(Path(v).stem) for v in vids) if t}
+        multi = len(file_keys) > 1  # distinct films in one folder: do not stamp the folder title on them
+        for v in vids:
+            p = str(folder / v)
+            if p in known:
+                parsed[v] = known[p]
+                continue
+            title, year = parse_name(Path(v).stem)
+            if not loose and ft and not multi:
+                # The folder name carries the title/year; the file name fills gaps.
+                if not title:
+                    title, year = ft, year or fy
+                elif fy and (not year or len(ft) >= len(title)):
+                    title, year = ft, fy
+            parsed[v] = (title, year or "")
+        keys = {(t.lower(), y) for t, y in parsed.values() if t}
+        if len(keys) > 1 or multi:
+            review.append((d, "several distinct films in one folder"))
+        if SCAN_TV.search(folder.name) or any(SCAN_TV.search(v) for v in vids):
+            review.append((d, "TV season/episodes"))
+        for v in vids:
+            title, year = parsed[v]
+            if not title:
+                skipped += 1
+                continue
+            rows.append({"path": str(folder / v), "filename": v, "title": title, "year": year})
+    # A share that is mounted but half-empty must not wipe the film list.
+    prefix = str(root).rstrip("/") + "/"
+    in_root = sum(1 for kp in known if kp.startswith(prefix))
+    if in_root and len(rows) < in_root / 2:
+        sys.exit(f"error: scan found only {len(rows)} films but {in_root} under {root} are on file; "
+                 f"share looks empty or partly unreachable; films.csv not written")
     with out.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["path", "filename", "title", "year"])
         w.writeheader()
         w.writerows(rows)
-    print(f"scanned {len(rows)} video files under {root} ({skipped} side-files skipped)\nwrote {out}")
+    with (workdir / "scan_review.csv").open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["folder", "reason"])
+        w.writerows(review)
+    if extras:
+        print(f"{len(extras)} sample/extras items skipped (listed in scan_review.csv)")
+    print(f"scanned {len(rows)} video files in {len(folders)} folders under {root} "
+          f"({skipped} unparsed) in {time.monotonic() - t0:.1f}s\nwrote {out}")
+    if review:
+        print(f"{len(review)} folders flagged for review -> {workdir / 'scan_review.csv'}")
+        for d, why in review:
+            print(f"  review: {d} ({why})")
 
 
 # ------------------------------------------------------------------------- enrich

@@ -228,10 +228,17 @@ miss.
 Decided: strip images and non-media folders too; `tidy` now keeps only video
 and subtitles (issue 10).
 
-### 5. `sample` detection is exact-named only
+### 5. `sample` detection is exact-named only (resolved, 2026-12-16)
 `SKIP_NAMES` matches only `sample` (and rarbg/trailer/www/etrg). Variants like
 `smpl-…` and `sample/` subfolder contents slip through and get scanned as films
 (e.g. `smpl-720p-race2-bluray-x264-ac3.mkv` → title `smpl`).
+
+Resolved 2026-12-16: `scan` uses its own `SCAN_EXTRAS` pattern (sample, smpl,
+trailer, featurette(s), behind the scenes, extras; whole-token match, `extra`
+only as the whole name) on file stems and folder names, so `smpl-…` files and
+`sample/` folders are never listed. `SKIP_NAMES` is unchanged: it stays `tidy`'s
+delete rule, so no delete class widened (tidy dry run still 0). On the live
+share it drops one file, `Drama/sample/smpl-720p-race2-…mkv`.
 
 ### 6. Video extension coverage (resolved)
 `.divx` was added earlier. Added `.vob`, `.iso`, `.rmvb`, `.mk3d`, `.3gp`,
@@ -256,10 +263,21 @@ remount when it is unreachable.
 
 Resolved 2026-12-16: a deadline-bound listing probe now gates the early return in `mount_smb`; a dead mount is force-unmounted and remounted, and `--source` on an unreachable path exits with "not reachable" instead of hanging.
 
-### 8. `scan` is slow over SMB
+### 8. `scan` is slow over SMB (resolved, 2026-12-16)
 `cmd_scan` walks with `rglob("*")` + `is_file()`, one stat per file; over a
 latent link this takes ~15–20 min for ~1000 files. Use a directory listing that
 carries entry types (an `os.walk`/scandir walk, or a NAS-side `find`) instead.
+
+Resolved 2026-12-16: `scan` walks with recursive `os.scandir` (entry types come
+from the listing, no per-file stat), prints its elapsed time, and aborts naming
+the folder if one listing blocks for 120 s (a watchdog thread; a dead SMB link
+blocks `open()` in the kernel and a stuck process may still need the share to
+recover before it can exit). A listing error aborts the scan, and a scan that
+finds under half the films already on file refuses to overwrite `films.csv`
+(an unmounted share once produced 14 films). Open: the real-workdir run and a
+fair before/after scan time still need the share back; one `move` dry run on a
+fresh scan plans moving `Sci-Fi/Dune/Dune.2000.Part3…` up to `Sci-Fi/` (old code
+plans the same).
 
 ### 11. Wrong matches still in the data
 Checked 2026-12-15: 29 rows are suspect (15 matched a TV series, 16 a title more
@@ -372,6 +390,27 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
   for review), a folder name with only tags (fall back to the file name), and
   telling a series folder (holds subfolders) from a release folder (holds a
   video).
+  **Built 2026-12-16** (text above kept). Design: `scan` walks folders; a folder
+  that directly holds a non-extras video is a release folder, a folder with only
+  subfolders is a series/genre container and is not listed. Title/year come from
+  the folder name via `parse_name` (the file name fills a missing title or year,
+  and leads when the folder name has only tags or the video sits loose at genre
+  level). Rows stay one per video with the same columns
+  (`path,filename,title,year`), so `enrich`, `move`, `purge` and `tidy` are
+  unchanged. Existing matches carry forward: a video path already in
+  `films_enriched.csv` or `films.csv` keeps its stored title/year byte for byte,
+  so enrich cache keys and overrides still hit and no new lookups happen; the
+  folder parse applies only to paths not seen before. Folders to review (several
+  distinct films in one folder, or a TV season/episodes) go to `scan_review.csv`
+  (`folder,reason`) in the workdir and are printed; they stay listed. Skipped
+  extras/samples are listed there too (a name with a year is a release, so
+  `Trailer Park Boys The Movie (2006)` stays a film). Proof on a copy of the
+  workdir, run on the revision before the extras and multi-film fixes
+  (carry-forward, so titles/years are the stored ones): 0 new lookups, same
+  75-film `purge.md`, tidy 0, purge 60. Outstanding until the share is mounted:
+  rerun on the real workdir with the final code, and a whole-share fresh-parse
+  diff (folder parse against stored titles). The folder-name parse has only
+  been run on a small synthetic tree.
 - **Rename folders to `Title (Year)`?** Better Plex matching, readable folders.
 
 ## Target design: one local record per film (decided, partly built)
