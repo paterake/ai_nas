@@ -7,13 +7,15 @@
 they rate and which to purge.
 
 films.xlsx lives in the workdir. Columns: location,title,rating,imdb_id,keep.
-One row per film folder; `location` is the folder path relative to the share
-root (the genre folder in it is the genre); `keep` is keep, purge or blank.
+One row per film folder: `location` is the folders above the film folder, relative
+to the share root (e.g. `Action` or `Thriller/James Bond`; the top one is the genre),
+`title` is the film's folder name, so the folder is root/location/title; `keep` is
+keep, purge or blank.
 
   scan    list the share (read-only): add a row for each new film folder, re-path
           a row whose folder now sits under another genre, drop rows whose folder
           is gone, and print what changed.
-  lookup  fill in title, imdb_id and rating from OMDb (key: $OMDB_API_KEY) for
+  lookup  fill in imdb_id and rating from OMDb (key: $OMDB_API_KEY) for
           rows missing either. A wrong match is fixed by editing the imdb_id.
   purge   delete the folders of the rows whose keep is purge; dry run unless
           --apply.
@@ -203,6 +205,11 @@ def _convert(header: list, rows: list[list], p: Path) -> list[dict]:
     return [dict(zip(header, row)) for row in rows]
 
 
+def film_path(r: dict) -> str:
+    """The film folder relative to the share root: location/title."""
+    return nfc(r["location"]) + "/" + nfc(r["title"])
+
+
 def load_films(workdir: Path, create: bool = False) -> list[dict]:
     p = workdir / FILMS_FILE
     if p.exists():
@@ -315,33 +322,35 @@ def cmd_scan(args) -> None:
         if SCAN_TV.search(folder.name) or any(SCAN_TV.search(v) for v in vids):
             review.append((d, "TV season/episodes"))
             continue
-        found[nfc(folder.relative_to(root).as_posix())] = folder.name
+        rel = nfc(folder.relative_to(root).as_posix())
+        found[rel] = (nfc(Path(rel).parent.as_posix()), folder.name)
     # A share that is mounted but half-empty must not be taken for the whole share.
     if films and len(found) < len(films) / 2:
         sys.exit(f"error: scan found only {len(found)} film folders but films.xlsx has {len(films)} rows; "
                  f"share looks empty or partly unreachable; films.xlsx not written")
-    have = {nfc(r["location"]) for r in films}
+    have = {film_path(r) for r in films}
     new = sorted(loc for loc in found if loc not in have)
-    stale = [r for r in films if nfc(r["location"]) not in found and nfc(r["location"]) not in multi]
+    stale = [r for r in films if film_path(r) not in found and film_path(r) not in multi]
     # A stale row whose folder name now sits under another genre is moved, not dropped.
     by_name: dict = {}
     for loc in new:
-        by_name.setdefault(nfc(Path(loc).name), []).append(loc)
-    repathed, dropped = [], []
+        by_name.setdefault(nfc(found[loc][1]), []).append(loc)
+    repathed, dropped, dropped_rows = [], [], []
     for r in stale:
-        cands = by_name.get(nfc(Path(r["location"]).name), [])
+        cands = by_name.get(nfc(r["title"]), [])
         if len(cands) == 1:
-            repathed.append((r["location"], cands[0]))
-            r["location"] = cands[0]
+            repathed.append((film_path(r), cands[0]))
+            r["location"] = found[cands[0]][0]
             new.remove(cands[0])
-            by_name.pop(nfc(Path(r["location"]).name))
+            by_name.pop(nfc(r["title"]))
         else:
-            dropped.append(r["location"])
-    drop = set(dropped)
-    films = [r for r in films if r["location"] not in drop]
+            dropped.append(film_path(r))
+            dropped_rows.append(r)
+    films = [r for r in films if not any(r is d for d in dropped_rows)]
     for loc in new:
-        films.append({"title": found[loc], "location": loc, "rating": "", "imdb_id": "", "keep": ""})
-    films.sort(key=lambda r: nfc(r["location"]))
+        films.append({"location": found[loc][0], "title": found[loc][1],
+                      "rating": "", "imdb_id": "", "keep": ""})
+    films.sort(key=lambda r: (nfc(r["location"]).lower(), nfc(r["title"]).lower()))
     save_films(workdir, films)
     print(f"scanned {len(found)} film folders under {root} in {time.monotonic() - t0:.1f}s; "
           f"{len(new)} added, {len(repathed)} re-pathed, {len(dropped)} dropped; "
@@ -472,8 +481,6 @@ def cmd_lookup(args) -> None:
                 continue
             if not r["imdb_id"]:
                 r["imdb_id"] = data.get("imdbID", "")
-            if data.get("Title") and re.fullmatch(r"\d{4}", (data.get("Year") or "")[:4]):
-                r["title"] = f"{data['Title'].replace(':', ' -')} ({data['Year'][:4]})"
             rating = extract(data)
             if rating:
                 r["rating"] = rating
@@ -496,8 +503,10 @@ def videos_under(folder: Path) -> list[Path]:
 
 def purge_refusal(r: dict, root: Path, others: list[str]) -> str:
     """Why a purge row must not be deleted, or '' when it is safe."""
-    loc = Path(r["location"])
-    if not r["location"].strip() or loc.is_absolute() or ".." in loc.parts:
+    if not r["location"].strip() or not r["title"].strip():
+        return "location is not a path inside the root"
+    loc = Path(film_path(r))
+    if loc.is_absolute() or ".." in loc.parts:
         return "location is not a path inside the root"
     target = root / loc
     if root.resolve() not in target.resolve().parents:
@@ -528,18 +537,18 @@ def cmd_purge(args) -> None:
     rows = [r for r in films if r["keep"] == "purge"]
     if not rows:
         sys.exit("error: no rows with keep=purge in films.xlsx")
-    locs = [nfc(Path(r["location"]).as_posix()) for r in films]
-    deep = sum(1 for r in rows if len(Path(r["location"]).parts) >= 2)
+    locs = [film_path(r) for r in films]
+    deep = sum(1 for r in rows if len(Path(film_path(r)).parts) >= 2)
     todo = []
     for r in rows:
-        mine = nfc(Path(r["location"]).as_posix())
+        mine = film_path(r)
         others = list(locs)
         others.remove(mine)             # one copy of this row's own location
         why = purge_refusal(r, root, others)
         if why:
-            print(f"  refused: {why}: {r['location']}")
-        elif not (root / r["location"]).exists():
-            print(f"  skip (missing on share): {r['location']}")
+            print(f"  refused: {why}: {film_path(r)}")
+        elif not (root / film_path(r)).exists():
+            print(f"  skip (missing on share): {film_path(r)}")
         else:
             todo.append(r)
     if deep == len(rows):
@@ -550,15 +559,15 @@ def cmd_purge(args) -> None:
     if not args.apply:
         print(f"dry run: {len(todo)} folders would be permanently deleted")
         for r in todo:
-            print(f"  {r['location']}  ({r['title']}, rating {r['rating'] or '-'})")
+            print(f"  {film_path(r)}  (rating {r['rating'] or '-'})")
         print("re-run with --apply to delete")
         return
     done = 0
     for r in todo:
-        shutil.rmtree(root / r["location"])
+        shutil.rmtree(root / film_path(r))
         films.remove(r)
         save_films(workdir, films)      # the file forgets exactly what was deleted
-        print(f"  deleted {r['location']}")
+        print(f"  deleted {film_path(r)}")
         done += 1
     print(f"deleted {done} folders")
 
