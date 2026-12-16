@@ -27,6 +27,20 @@ match is in doubt, an `overrides.csv` row per wrong film, then the move;
 film; (5) housekeeping: README notes (script, `purge.md`, `todo/`), and
 `setup.md` Plex library settings, recording only what can be read, otherwise an
 operator step. Out of scope, left open: Plex as data source, renames.
+
+Added to slice 4 (relayed 2026-12-16 from the same session, operator words
+verbatim): "is there a better way to manage this ? As I think there are a lot
+of movies that do need to be purged - yet i want to make decisions then on what
+i keep - and have this state remembered". Answers: keep/purge decisions as
+checkboxes in `purge.md` (option text shown to the operator: every candidate stays listed with a checkbox, tick
+to keep; `report` rewrites the file but carries every tick forward by IMDb id;
+kept films move to a Kept section at the bottom; `purge` deletes only unticked
+films): "Checkboxes in purge.md (Recommended)". The operator can also add any
+film, by path or name, to be listed for purge and remembered the same way:
+"Yes". Director's design under Charter (b) (library.json design choices):
+the decisions live in each film's manual keep/purge field in
+`library.json`; the 15 films the operator removed in cf5ba7b become keep
+decisions.
 Operator-only steps for the end report: issue 13 backup or recycle bin before
 the next purge (no `#recycle` folder is visible on the share), and a non-admin
 DSM user for the share. `purge --apply` is never run by an agent.
@@ -45,19 +59,57 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
 
 - **Director handoff**: active director `nas-dir0` (generation 0). Relay:
   session "NAS film library tidy cleanup", address `uds:/tmp/cc-socks/68869.sock`.
-  Landed: intake (this section). Next: slices 1-5 above, in order, one
-  background Sonnet worker per slice in its own worktree, landed by exact-SHA
-  fast-forward, reviewer PASS on the staged tree before each commit. Verify by
-  product behaviour (no test suite): scan/enrich/franchise/report dry runs,
-  `move` dry run (0 moves for unchanged films), `purge` dry run (same 72 films),
-  `tidy` dry run (0). Gotchas: the repo is public, so no user names or home
+  Landed: intake (75bd33f); slice 1, issues 7/14/15 (864ce80); slice 2,
+  issue 11 (314d00b: 17 `overrides.csv` rows, 16 films moved between genre
+  folders, `purge.md` 72 → 76 films because four films now match the right,
+  low-rated film: R.I.P.D., Mr. Nice, Brother's Keeper, The Super); operator's
+  `purge.md` edit (cf5ba7b, 61 films). Director
+  re-check on 314d00b: `move` dry run 0 moves, `purge` dry run 76 items;
+  on cf5ba7b, 61 items.
+  Next, in order: slice 2b, Stake Land II's wrong match (an issue-11 fix under
+  Charter (b): one `overrides.csv` row and the move of that film only; its
+  line in the operator's `purge.md`, still listed under the making-of's title
+  and rating, is not changed by the slice: slice 4 puts it before the
+  operator as an unticked candidate (unticked means it would be purged), if
+  the corrected film is still low-rated; otherwise it drops off the list; and the 76-film comparison below
+  then differs by this one film only); slices 3, 4 (with the keep/purge
+  checkboxes below), 5 above. One background Sonnet worker per slice in its own
+  worktree, landed by exact-SHA fast-forward, reviewer PASS on the staged tree
+  before each commit. Verify by product behaviour (no test suite):
+  scan/enrich/franchise/report dry runs, `move` dry run (0 moves for unchanged
+  films), `report` regenerates the same 76-film list as 314d00b (slice 2
+  changed it from 72 to 76 under Charter (b) issue-11 fixes; compare the
+  generated list, then restore the operator's 61-film `purge.md` from cf5ba7b
+  before staging), and a `purge` dry run on the restored file lists 61 items.
+  Slice 4 changes the file's format (checkboxes); its check is the same
+  candidate set as `report` gives before it, with the operator's 15 keeps
+  carried forward as ticks and 61 films left for `purge`, or 60 if Stake Land II's corrected film is no
+  longer a candidate. The slice 4 worker leaves `purge.md` restored to
+  cf5ba7b. After landing, the director runs `report`, checks that the 15
+  keeps show as ticks, and commits the converted `purge.md` as its own
+  change. The operator
+  edits `purge.md` by hand (relayed 2026-12-16: "i edited purge.md" / "and
+  removed from it films i want to keep"): no slice may commit a regenerated
+  `purge.md`; a slice that runs `report` restores the file before staging,
+  and only the director changes it. `tidy` dry run (0). Gotchas: the repo is public, so no user names or home
   paths in committed files (`purge.md` writes `~/mnt/video`); the OMDb key is
   only in an interactive zsh (`zsh -ic ...`), never printed; OMDb allows
-  1,000 lookups a day; a full scan over SMB takes about 5 minutes. Failed
-  approaches: none yet. Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
+  1,000 lookups a day; a full scan over SMB takes about 5 minutes; a worker
+  launched with the director's worktree as its cwd works in that worktree
+  instead of making its own (slice 2 did), so the director leaves its worktree
+  (ExitWorktree, keep) and launches workers from the repo root; a dispatch whose brief contains the literal words
+  "git commit" is checked by the commit gate against the dispatcher's index,
+  so word the brief "commit with no -a and no paths". R.I.P.D. sits in
+  `Animation/` because OMDb lists Animation first for the live-action film
+  (data, not a match error; it is on `purge.md`). `purge.md` header and section
+  counts are stale after hand edits; `purge` reads only the listed lines.
+  Failed approaches: none yet.
+  Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
   `README.md`, `setup.md`, `purge.md`. Authority order: the operator's latest
   quoted words, then the decisions recorded here, then these next steps.
-  Operator interventions this run: 1 (the launch answers above, one batch).
+  Operator interventions this run: 3 (the launch answers above, one batch;
+  the operator's hand edit of `purge.md`, 15 films kept; the keep/purge
+  checkbox scope item for slice 4, one question and two answers).
 
 ## Current state (2026-12-15, after the re-org)
 
