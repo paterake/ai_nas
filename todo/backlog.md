@@ -29,7 +29,21 @@ Decisions taken under Charter (b):
 - Done: the old workdir files and `ai_nas_backup_2026-12-16` are in
   `~/Documents/__ai/ai_nas_archive_2026-12-16/` (`workdir/` and the backup).
 
-- **Director handoff**: active director `nas-slim-dir0` (generation 0). Relay:
+Result (landed 2668623): the script is cut from 2760 to 561 lines, with `scan`,
+`lookup` and `purge` only; `purge.md` is gone; README is 27 lines. `films.csv`
+has 1008 rows, one per film folder on the share (a fresh share listing): built
+from the archived `library.json`, then `scan` dropped 9 folders no longer on
+the share (Assassins Creed, Willow, Drama/sample, Lucy, Nope, Project Power,
+Real Steel, both San Andreas copies) and re-pathed 1 (Dune Part 3). Checked by
+the director: purge dry run lists 60 folders, the same 60 as the old
+`purge.md`; the 15 keeps are the same; no row with a home path. 9 rows had no
+rating (wrong OMDb matches, blank in `library.json` too); the director set the
+right `imdb_id` and rating for 8 (checked on OMDb by id, title and year): The
+Revenant, Talk to Me, Emma., Hansel & Gretel - Witch Hunters, The Witch, The
+Assistant, Mr. Jones, Justice League vs. The Fatal Five. A copy of the file
+before that fix is in the archive folder (`films.csv.before-id-fix`).
+
+- **Director handoff**: run ended (see Result). Was: active director `nas-slim-dir0` (generation 0). Relay:
   session "Film folder renaming to Title (Year)", `uds:/tmp/cc-socks/96890.sock`
   (pid 96890). Delegation: the operator's words quoted verbatim above (relay
   session, 2026-12-16), approval "yes launch the director run" at 22:03 GMT.
@@ -55,13 +69,16 @@ Decisions taken under Charter (b):
 - **Back up before any `purge --apply`.** `setup.md` lists the Volume 1 ext4
   corruption as open, with "back up the data" as step 1. Also open: purge to a
   holding folder instead of deleting, or confirm the share's `#recycle` bin is on.
-- **Doubtful matches.** Hansel and Gretel Witch Hunters is matched to the 2013
-  "Hansel and Gretel"; The Flash and Freedom Fighters The Ray matched TV
-  series. Fix by setting the right `imdb_id` in `films.csv`.
-- `Drama/sample` (a Race 2 preview clip) is still on the share; deleting it is
-  the operator's call.
+- **No rating:** `Animation/Skull (2022)` is matched to an unrated OMDb entry
+  (tt28448772) and no clear right match was found. Set its `imdb_id` and
+  rating in `films.csv` by hand.
+- **Doubtful matches.** The Flash and Freedom Fighters The Ray matched TV
+  series. Fix by setting the right `imdb_id` in `films.csv`. `lookup` fills
+  only rows with no `imdb_id` or no rating, so clear the rating too when
+  changing an id.
 - **Duplicates on the share**: John Wick 3, The Running Man, Thunderbolts v1/v2
-  (two folders each). The operator decides which copy goes.
+  (two folders each), and two copies of Harry Potter and the Sorcerer's Stone
+  in one folder. The operator decides which copy goes.
 - **Years** come from OMDb, which sometimes gives a later year than IMDb
   (300, 127 Hours, Gandhi, 12 Monkeys).
 - **Plex as the data source?** Plex already holds IMDb ids and ratings with no
@@ -74,4 +91,5 @@ Decisions taken under Charter (b):
 - 2026-12-16 nas-dir1 interventions=3
 - 2026-12-16 nas-ren-dir0 interventions=5
 - 2026-12-16 nas-fix-dir0 interventions=1
+- 2026-12-16 nas-slim-dir0 interventions=0
 
