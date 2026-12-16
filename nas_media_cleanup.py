@@ -338,7 +338,9 @@ def omdb_lookup(session, apikey, title, year, cache) -> dict:
     # so the film is not permanently stuck as "not found".
     if key in cache and not is_quota_error(cache[key]):
         return cache[key]
-    params = {"apikey": apikey, "t": title, "plot": "short"}
+    # type=movie: the title lookup must never answer with a same-named series, episode
+    # or game; a miss falls through to the title search, which also takes movies only.
+    params = {"apikey": apikey, "t": title, "type": "movie", "plot": "short"}
     if year:
         params["y"] = year
     data = session.get(OMDB_URL, params=params, timeout=20).json()
@@ -1422,6 +1424,19 @@ def append_audit(path: Path, row: dict) -> None:
     with path.open("a", newline="") as fh:
         csv.DictWriter(fh, fieldnames=PURGED_FIELDS).writerow(row)
 
+def match_doubt(row: dict) -> str:
+    """Why a matched film is in doubt (not a movie, or a year more than 1 off), else ''."""
+    if not row.get("matched_title"):
+        return ""                                 # no match data on the row: not judged here
+    if (row.get("type") or "movie").lower() != "movie":
+        return f"matched a {row['type']} ({row['matched_title']})"
+    want = re.match(r"\d{4}", row.get("year") or "")
+    got = re.match(r"\d{4}", row.get("matched_year") or "")
+    if want and got and abs(int(want.group()) - int(got.group())) > 1:
+        return f"year {want.group()} matched {got.group()} ({row['matched_title']})"
+    return ""
+
+
 def cmd_purge(args) -> None:
     workdir = workdir_of(args)
     if not args.source:
@@ -1446,6 +1461,17 @@ def cmd_purge(args) -> None:
     missing = [r["path"] for r in rows if not Path(r["path"]).is_file()]
     if missing:
         sys.exit(f"error: {len(missing)} listed films are not on disk (re-run scan and report): {missing[:3]}")
+    # A film whose match is in doubt is never purged, unless overrides.csv names it.
+    overrides = load_overrides(workdir / "overrides.csv")
+    kept = []
+    for r in rows:
+        why = match_doubt(r)
+        if why and not (overrides.get(Path(r["path"]).parent.name)
+                        or overrides.get(Path(r["path"]).name)):
+            print(f"  refused (match in doubt, {why}): {r['path']}")
+            continue
+        kept.append(r)
+    rows = kept
     by_folder, nested = index_rows(all_rows)
     # One low-rated film maps to one unit (its release folder, or the file alone).
     units = {}

@@ -235,6 +235,44 @@ year; the answers are cached in `omdb_cache.json`, so the stricter
 off by more than 1, then re-run `enrich`. Also: pass `type=movie` on `t=`, and
 have `purge` refuse a film whose match is in doubt.
 
+Resolved 2026-12-16:
+- Code: the OMDb `t=` lookup now passes `type=movie` (a miss falls to the
+  movie-only title search; a series/episode/game is never accepted). `purge`
+  (dry run and `--apply`) prints "refused (match in doubt, ...)" and skips a
+  film whose matched type is not `movie` or whose matched year is more than 1
+  off the parsed year, unless `overrides.csv` has a row for that release folder
+  or file. Run on the pre-fix data the check flags 29 rows (the 29 above); on
+  the corrected data 12, all the plausible ones below, none on `purge.md`.
+- Overrides added (17 rows, `overrides.csv`): Goldfinger tt0058150, Diamonds
+  Are Forever tt0066995, Die Another Day tt0246460, Planes Trains & Automobiles
+  tt0093748, Don't Breathe tt4160708, Gandhi tt0083987, R.I.P.D. tt0790736,
+  Mr. Nice tt1183911, The Godfather Part II tt0071562, The Super (2018)
+  tt5884784, Arctic (2019) tt6820256, Freaks (2019) tt8781414, Coma (2020)
+  tt6087226, Radioactive (2020) tt6017756, Human Capital (2020) tt9185066, The
+  Girl with the Dragon Tattoo (the 2009 Swedish film) tt1132620, Brother's
+  Keeper (2013) tt1748016.
+- Moves applied (16 folders, all from this list; a fresh dry run plans 0):
+  Goldfinger, Diamonds Are Forever and Die Another Day into `Thriller/James
+  Bond/`; The Godfather Part 2 into `Crime/The Godfather/`; Planes Trains and
+  Automobiles Talk-Show → Comedy; Don't Breathe Short → Horror; Ghandi Short →
+  Biography; R.I.P.D. Short → Animation (OMDb lists Animation first for it);
+  Mr. Nice Thriller → Biography; The Super Animation → Horror; Arctic Crime →
+  Adventure; Freaks Comedy → Fantasy; Coma Drama → Mystery; Radioactive Drama →
+  Biography; Human Capital Crime → Thriller; Brother's Keeper Crime → Drama.
+  The Dragon Tattoo (2009) stayed in `Mystery/`.
+- `purge.md` grew from 72 to 76 films: R.I.P.D., Mr. Nice, Brother's Keeper and
+  The Super now match the right film and are low-rated. Review them before the
+  next purge.
+- Left: the plausible miniseries and release-year drift above stay as matched.
+  Cached title lookups made before `type=movie` stay in `omdb_cache.json`; the
+  `purge` check covers only a non-movie type or a year more than 1 off, not
+  every wrong match.
+- Still open: Stake Land II (2016, folder under `Documentary/`) is matched to
+  its making-of (Stakelander: The Making of Stake Land II, 2017, IMDb 4.3). The
+  type is `movie` and the year is 1 off, so the doubt check does not catch it;
+  it sits in `Documentary/` and is on `purge.md`. It needs an `overrides.csv`
+  row with the film's own IMDb id and a move; review it before the next purge.
+
 ### 12. `purged.csv` is overwritten on every run (resolved, 2026-12-15)
 The record of the first round's 212 deletions is gone (one row survives).
 `purge --apply` now appends each deletion as it happens, with a `purged_at`

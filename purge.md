@@ -8,7 +8,7 @@ Paths are relative to `~/mnt/video`.
 
 Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--apply`.
 
-72 films.
+76 films.
 
 ## Action (1)
 
@@ -22,11 +22,16 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 - The Dark Tower (2017) — IMDb 5.6, RT 16% — `Adventure/The.Dark.Tower.2017.1080p.BluRay.H264.AAC-RARBG/The.Dark.Tower.2017.1080p.BluRay.H264.AAC-RARBG.mp4`
 - The Huntsman: Winter's War (2016) — IMDb 6.1, RT 19% — `Adventure/The.Huntsman.Winters.War.2016.EXTENDED.720p.BluRay.H264.AAC-RARBG/The.Huntsman.Winters.War.2016.EXTENDED.720p.BluRay.H264.AAC-RARBG.mp4`
 
-## Animation (3)
+## Animation (4)
 
+- R.I.P.D. (2013) — IMDb 5.6, RT 13% — `Animation/R.I.P.D. (2013) [1080p]/R.I.P.D..2013.1080p.BluRay.x264.YIFY.mp4`
 - Ratchet & Clank (2016) — IMDb 5.5, RT 22% — `Animation/Ratchet.and.Clank.2016.720p.BluRay.H264.AAC-RARBG/Ratchet.and.Clank.2016.720p.BluRay.H264.AAC-RARBG.mp4`
 - Titan A.E. (2000) — IMDb 6.6, RT 52% — `Animation/Titan.A.E.2000.WEBRip.x264-RARBG/Titan.A.E.2000.WEBRip.x264-RARBG.mp4`
 - Wonderful Days (2003) — IMDb 6.6, RT 53% — `Animation/Wonderful Days (2003) [1080p]/Wonderful.Days.2003.1080p.BRrip.x264.YIFY.mp4`
+
+## Biography (1)
+
+- Mr. Nice (2011) — IMDb 6.4, RT 53% — `Biography/Mr. Nice (2010) [1080p] [BluRay] [5.1] [YTS.MX]/Mr..Nice.2010.1080p.BluRay.x264.AAC5.1-[YTS.MX].mp4`
 
 ## Comedy (1)
 
@@ -50,6 +55,10 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 
 - Stakelander: The Making of Stake Land II (2017) — IMDb 4.3, RT - — `Documentary/Stake.Land.II.2016.1080p.BluRay.H264.AAC-RARBG/Stake.Land.II.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
 
+## Drama (1)
+
+- Brother's Keeper (2013) — IMDb 4.9, RT - — `Drama/Brother's Keeper (2013) [1080p]/Brothers.Keeper.2013.1080p.BluRay.x264.YIFY.mp4`
+
 ## Family (2)
 
 - Annie (2014) — IMDb 5.4, RT 28% — `Family/Annie (2014) [1080p]/Annie.2014.1080p.BluRay.x264.YIFY.mp4`
@@ -67,7 +76,7 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 - Valerian and the City of a Thousand Planets (2017) — IMDb 6.4, RT 47% — `Fantasy/Valerian.and.the.City.of.a.Thousand.Planets.2017.1080p.BluRay.H264.AAC-RARBG/Valerian.and.the.City.of.a.Thousand.Planets.2017.1080p.BluRay.H264.AAC-RARBG.mp4`
 - Warcraft (2016) — IMDb 6.7, RT 29% — `Fantasy/Warcraft.2016.1080p.BluRay.H264.AAC-RARBG/Warcraft.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
 
-## Horror (17)
+## Horror (18)
 
 - As Above, So Below (2014) — IMDb 6.3, RT 31% — `Horror/As Above, So Below (2014) [1080p]/As.Above,.So.Below.2014.1080p.BluRay.x264.YIFY.mp4`
 - Books of Blood (2020) — IMDb 5.6, RT 20% — `Horror/Books Of Blood (2020) [1080p] [WEBRip] [YTS.MX]/Books.Of.Blood.2020.1080p.WEBRip.x264.AAC-[YTS.MX].mp4`
@@ -83,6 +92,7 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 - The Hunt (2020) — IMDb 6.6, RT 57% — `Horror/The Hunt (2020) [1080p] [WEBRip] [5.1] [YTS.MX]/The.Hunt.2020.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - The Neon Demon (2016) — IMDb 6.1, RT 59% — `Horror/The.Neon.Demon.2016.1080p.BluRay.H264.AAC-RARBG/The.Neon.Demon.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
 - The Pope's Exorcist (2023) — IMDb 6.1, RT 50% — `Horror/The Popes Exorcist/The.Popes.Exorcist.2023.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
+- The Super (2018) — IMDb 5.2, RT 40% — `Horror/The Super (2017) [WEBRip] [1080p] [YTS.AM]/The.Super.2017.1080p.WEBRip.x264-[YTS.AM].mp4`
 - They're Watching (2016) — IMDb 5.6, RT 50% — `Horror/Theyre Watching (2016) [1080p] [WEBRip] [YTS.MX]/Theyre.Watching.2016.1080p.WEBRip.x264.AAC-[YTS.MX].mp4`
 - Until Dawn (2025) — IMDb 5.7, RT 52% — `Horror/Until Dawn (2025) [1080p] [WEBRip] [x265] [10bit] [5.1] [YTS.MX]/Until.Dawn.2025.1080p.WEBRip.x265.10bit.AAC5.1-[YTS.MX].mp4`
 - You Should Have Left (2020) — IMDb 5.4, RT 40% — `Horror/You Should Have Left (2020) [1080p] [WEBRip] [5.1] [YTS.MX]/You.Should.Have.Left.2020.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
