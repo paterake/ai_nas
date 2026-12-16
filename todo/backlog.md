@@ -75,44 +75,64 @@ copy is then renamed as before.
   `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: intake (9dc9e81);
   slice 1, the `rename` command (f360677: dry run, `--apply`, `renames.csv`
   log, `--undo`, paths follow in `library.json`, workdir CSVs, `purge.md` and
-  the `overrides.csv` name cell; README). Slice 1 mirror proof (local mirror
-  of all 1024 files): before and after `--apply` move 0, tidy 0, purge 60
-  with the same ticks; plan 947 to rename, 44 already correct, 30 skipped
-  (3 characters, 13 collisions, 9 doubtful match, 3 no match, 2 multi-film
-  folders); a second dry run planned 0; `--undo --apply` restored the mirror
-  byte for byte. Finding: about 65 of the 947 new titles do not appear in the
-  old folder name and about 25 of those are wrong matches already in
-  `library.json` (e.g. `Assassins.Creed.2016` matched to "Assassins Creed Sri
-  Lanka", a `sample` folder to "Smil"), which `match_doubt` misses; renaming
-  would bake them in. Next, in order: (1) slice 2, a title-against-folder
-  guard in `rename` (a film whose matched title does not fit its own folder
-  name is skipped and listed as a doubtful match) plus a `dedupe` step for
-  the duplicate copies under the Charter change above (dry run, `--apply`,
-  records and `purged.csv` follow, same guard), proven on the mirror;
-  (2) director checks the share lists reliably, runs the dedupe dry run and
-  reads it in full, and sends the list to the relay as a DECISION (dedupe
-  `--apply` only under the condition in the Charter change above); (3) rename
-  dry run on the share and rename `--apply` only inside Charter (b), else a
-  DECISION; (4) director re-runs `move`, `tidy`, `purge` dry runs (0, 0, and
-  60 less any purge line whose copy was removed by dedupe); (5) end of run:
-  close the decision, END REPORT listing the skipped films (the wrong matches
-  for the operator to fix with `overrides.csv`) and recommending issue 13
-  (backup or recycle bin) before the next `purge --apply`. One background
-  Sonnet worker per slice in its own worktree (each brief tells it to call
-  EnterWorktree with a name first; briefs say "commit with no -a and no
-  paths"), landed by exact-SHA fast-forward after reviewer PASS on the staged
-  tree. No slice commits a regenerated `purge.md`; only the director changes
-  it. Gotchas: as in the previous run's handoff below (public repo, OMDb key
-  only in `zsh -ic`, share listing hangs); slice 1's change-loop stopped
-  after 4 design REVISE rounds, the worker built from the last design and the
-  build review passed. The slice 2b worktree `s2b-stakeland` no longer shows
-  in `git worktree list`; the docs worktree `nas-dir1-docs` (locked) is from
-  the previous run and left alone. Failed approaches: none yet. Depends on:
-  `nas_media_cleanup.py`, `todo/backlog.md`, `README.md`, `purge.md`.
-  Authority order: the operator's latest quoted words, then the decisions
-  recorded here, then these next steps. Operator interventions this run: 2
-  (the `--apply` pre-approval above; the duplicate-delete Charter change).
-  Charter: as quoted above, with the Charter change.
+  the `overrides.csv` name cell; README); handoff updates (f8e9588, this);
+  slice 2, `dedupe` and a title-against-folder guard in `rename` (9812937);
+  slice 3, the guard without its year clause, apostrophes ignored (723a851);
+  slice 4, the guard one-directional: only a matched title with a word the
+  folder lacks is doubtful (9a161b3). Director re-check after each landing:
+  `move` 0, `tidy` 0, `purge` 60. Mirror proofs (local mirror of all 1024
+  files): rename `--apply` then a second dry run planning 0, and `--undo
+  --apply` restoring the tree, `library.json`, `overrides.csv` and `purge.md`
+  byte for byte (slices 1-4; four other workdir CSVs come back with CRLF line
+  ends, an existing `write_csv` habit, contents equal). On the share
+  (2026-12-16 about 21:15): two full listings finished (2.5 min, exit 0);
+  `dedupe` dry run: 9 duplicate films, 3 to delete (the lower copies of Me
+  and Earl and the Dying Girl, Interstellar, Race 2), 6 listed; `rename` dry
+  run: 898 to rename, 44 already correct, skipped 3 characters, 7
+  collisions (all duplicate copies), 9 doubtful match, 50 doubtful title,
+  5 missing, 3 no match, 2 multi-film folders. Read by the director: the 50
+  doubtful titles are mostly real wrong matches (Assassins Creed to "Sri
+  Lanka", 300 to "Roberto Carlos", Snowpiercer to a talk show); of the 60
+  films slice 4 unskipped, one is a wrong match still planned: `Hansel and
+  Gretel Witch Hunters (2013)` to "Hansel and Gretel (2013)". Not done by
+  this run: Willow, Lucy, Nope, Project Power, Real Steel and both San
+  Andreas copies are gone from the share (in `library.json`, not in
+  `purge.md` or `purged.csv`; every command this run sent to the share was a
+  dry run).
+  Waiting on a DECISION sent to the relay (2026-12-16 about 21:20): (1) the
+  operator types "run dedupe --apply on the share" in this session
+  (`claude attach d09dd147`), since a relayed message does not clear the
+  auto-mode classifier for share deletes; (2) rename `--apply` with
+  collisions present: "rename yes", "rename yes, skip Hansel" (the director
+  renames, then undoes that one row from a one-row copy of `renames.csv`) or
+  "no"; (3) whether the operator removed the six missing films. Next, in
+  order, on the answers: dedupe `--apply`, `report` (purge.md counts), rename
+  dry run then `--apply`, `move`/`tidy`/`purge` dry runs (0, 0, 60 or the
+  change explained), close the decision under Decisions for the operator,
+  end of run with an END REPORT (counts renamed and skipped, the log path
+  `~/Documents/__ai/ai_nas/renames.csv`, the skipped list for `overrides.csv`
+  fixes, issue 13). One background Sonnet worker per slice in its own
+  worktree (each brief tells it to call EnterWorktree with a name first;
+  briefs say "commit with no -a and no paths"), landed by exact-SHA
+  fast-forward after reviewer PASS on the staged tree. No slice commits a
+  regenerated `purge.md`; only the director changes it. Gotchas: as in the
+  previous run's handoff below (public repo, OMDb key only in `zsh -ic`,
+  share listing hangs, now listing again); global options `--workdir` and
+  `--purge-list` go before the subcommand; workers ran short of shell calls
+  (slice 2 stopped at 121), so briefs ask for lean proofs. Leftover
+  worktrees: `nas-ren-s2` (holds the unproven revision that slice 3
+  re-applied; `claude rm` keeps it for its uncommitted changes), and
+  `nas-ren-s3`, `nas-ren-s4` (locked by their stopped sessions), to remove at
+  teardown; `nas-dir1-docs` (locked) is from the previous run and left
+  alone. Failed approaches: the two-way guard with a year clause (let
+  same-year wrong matches through); the two-way guard without it (skipped 70
+  right matches whose folders carry extra words such as "James Bond" or
+  "EXTENDED"). Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
+  `README.md`, `purge.md`. Authority order: the operator's latest quoted
+  words, then the decisions recorded here, then these next steps. Operator
+  interventions this run: 2 (the `--apply` pre-approval above; the
+  duplicate-delete Charter change); the DECISION above adds one when
+  answered. Charter: as quoted above, with the Charter change.
 
 ## Run 2026-12-16: close the open issues (director run)
 
