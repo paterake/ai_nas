@@ -57,59 +57,72 @@ planning 0 moves and the same 72-film `purge.md`, needs autoMode.allow entry:
 no. (c) kept first-hand: Plex, renames, `purge --apply`, any delete of share
 data, the backup and the DSM user, and any change to agent controls (.claude, CLAUDE.md, hooks, settings).
 
-- **Director handoff**: active director `nas-dir0` (generation 0). Relay:
-  session "NAS film library tidy cleanup", address `uds:/tmp/cc-socks/68869.sock`.
-  Landed: intake (75bd33f); slice 1, issues 7/14/15 (864ce80); slice 2,
-  issue 11 (314d00b: 17 `overrides.csv` rows, 16 films moved between genre
-  folders, `purge.md` 72 → 76 films because four films now match the right,
-  low-rated film: R.I.P.D., Mr. Nice, Brother's Keeper, The Super); operator's
-  `purge.md` edit (cf5ba7b, 61 films). Director
-  re-check on 314d00b: `move` dry run 0 moves, `purge` dry run 76 items;
-  on cf5ba7b, 61 items.
-  Next, in order: slice 2b, Stake Land II's wrong match (an issue-11 fix under
-  Charter (b): one `overrides.csv` row and the move of that film only; its
-  line in the operator's `purge.md`, still listed under the making-of's title
-  and rating, is not changed by the slice: slice 4 puts it before the
-  operator as an unticked candidate (unticked means it would be purged), if
-  the corrected film is still low-rated; otherwise it drops off the list; and the 76-film comparison below
-  then differs by this one film only); slices 3, 4 (with the keep/purge
-  checkboxes below), 5 above. One background Sonnet worker per slice in its own
-  worktree, landed by exact-SHA fast-forward, reviewer PASS on the staged tree
-  before each commit. Verify by product behaviour (no test suite):
-  scan/enrich/franchise/report dry runs, `move` dry run (0 moves for unchanged
-  films), `report` regenerates the same 76-film list as 314d00b (slice 2
-  changed it from 72 to 76 under Charter (b) issue-11 fixes; compare the
-  generated list, then restore the operator's 61-film `purge.md` from cf5ba7b
-  before staging), and a `purge` dry run on the restored file lists 61 items.
-  Slice 4 changes the file's format (checkboxes); its check is the same
-  candidate set as `report` gives before it, with the operator's 15 keeps
-  carried forward as ticks and 61 films left for `purge`, or 60 if Stake Land II's corrected film is no
-  longer a candidate. The slice 4 worker leaves `purge.md` restored to
-  cf5ba7b. After landing, the director runs `report`, checks that the 15
-  keeps show as ticks, and commits the converted `purge.md` as its own
-  change. The operator
-  edits `purge.md` by hand (relayed 2026-12-16: "i edited purge.md" / "and
-  removed from it films i want to keep"): no slice may commit a regenerated
-  `purge.md`; a slice that runs `report` restores the file before staging,
-  and only the director changes it. `tidy` dry run (0). Gotchas: the repo is public, so no user names or home
-  paths in committed files (`purge.md` writes `~/mnt/video`); the OMDb key is
-  only in an interactive zsh (`zsh -ic ...`), never printed; OMDb allows
-  1,000 lookups a day; a full scan over SMB takes about 5 minutes; a worker
-  launched with the director's worktree as its cwd works in that worktree
-  instead of making its own (slice 2 did), so the director leaves its worktree
-  (ExitWorktree, keep) and launches workers from the repo root; a dispatch whose brief contains the literal words
-  "git commit" is checked by the commit gate against the dispatcher's index,
-  so word the brief "commit with no -a and no paths". R.I.P.D. sits in
-  `Animation/` because OMDb lists Animation first for the live-action film
-  (data, not a match error; it is on `purge.md`). `purge.md` header and section
-  counts are stale after hand edits; `purge` reads only the listed lines.
-  Failed approaches: none yet.
+- **Director handoff**: active director `nas-dir0` (generation 0), handing
+  off to `nas-dir1` (generation 1). Relay: session "NAS film library tidy
+  cleanup", address `uds:/tmp/cc-socks/68869.sock`.
+  Landed, in main's order: intake (75bd33f); slice 1, issues 7/14/15
+  (864ce80); slice 2, issue 11 (314d00b: 17 `overrides.csv` rows, 16 films
+  moved between genre folders, generated list 72 → 76); operator's
+  `purge.md` edit (cf5ba7b, 61 films); handoff update (d5f4366); slice 2b,
+  Stake Land II matched to The Stakelander and moved to `Horror/` (fa39d08);
+  its stale `purge.md` line dropped (57f34c2, 60 films); slice 3, folder-based
+  scan (720890b); slice 4, `library.json` plus `purge.md` checkboxes
+  (030b89a). Director re-check on 030b89a: `move` dry run 0 moves, `purge`
+  dry run 60 items. Slice 3 was proven on a copy of the data and, for its
+  final code, on a local mirror of the share's folder tree (built from the
+  known video paths: titles and years unchanged, only the stray sample file
+  dropped); slice 4's `move --apply` was proven by the director on that
+  mirror (one forced move: files, `library.json` path and purge-list path all
+  followed; a fresh dry run planned 0).
+  Next, in order: (1) director converts `purge.md` to the checkbox format:
+  run `report`, check 75 candidates with the operator's 15 keeps ticked
+  under Kept and 60 unticked, `purge` dry run 60, then commit `purge.md`
+  alone through the reviewer; (2) slice 5, housekeeping: README notes
+  (script and its commands incl. `migrate`, `--purge-list`, `enrich
+  --refresh`, `library.json`, `purge.md` checkboxes, `todo/`), `setup.md`
+  Plex library settings recorded only if readable, otherwise an operator
+  step; (3) end of run (fleet skill section 9) with an END REPORT listing
+  the operator steps: issue 13 backup or recycle bin before the next purge,
+  a non-admin DSM user for the share, the review of `purge.md`, and the
+  share listing hangs below. One background Sonnet worker per slice in its
+  own worktree, landed by exact-SHA fast-forward, reviewer PASS on the
+  staged tree before each commit. Verify by product behaviour (no test
+  suite): `move` dry run 0, `purge` dry run 60, `tidy` dry run 0.
+  The operator edits `purge.md` by hand (relayed 2026-12-16: "i edited
+  purge.md" / "and removed from it films i want to keep"): no slice commits
+  a regenerated `purge.md`; only the director changes it.
+  Gotchas: the repo is public, so no user names or home paths in committed
+  files (`purge.md` writes `~/mnt/video`); the OMDb key is only in an
+  interactive zsh (`zsh -ic ...`), never printed; OMDb allows 1,000 lookups a
+  day. Since about 01:20 on 2026-12-16 (the Mac slept) full listings of
+  `~/mnt/video` hang inside the macOS SMB client: 5 scans hung, 2 of them
+  the old scan code, each in a different folder, in uninterruptible kernel
+  waits that kill and the scan watchdog cannot end; single-folder `ls` and
+  the `move`/`purge` dry runs (which stat known paths) still work; a fresh
+  remount did not help. Do not run a full scan until the share lists
+  reliably. The share can be remounted with the script's own `mount_smb`
+  (host and share are in `setup.md`; credentials only in an interactive
+  zsh). A worker launched with the director's worktree as its cwd uses that
+  worktree, so each brief tells it to call EnterWorktree with a name first.
+  A dispatch whose brief contains the literal words "git commit" is checked
+  by the commit gate against the dispatcher's index, so briefs say "commit
+  with no -a and no paths". R.I.P.D. sits in `Animation/` because OMDb lists
+  Animation first for the live-action film. Open data item: a fresh scan
+  with the old code plans one move, `Sci-Fi/Dune/Dune.2000.Part3...` out of
+  its series folder; the current data plans 0. Left over: the slice 2b
+  worktree `.claude/worktrees/s2b-stakeland` holds an unstaged, superseded
+  `purge.md` path edit (session decbb176 not removed). The migration backup
+  of the workdir is `~/Documents/__ai/ai_nas_backup_2026-12-16`.
+  Failed approaches: dispatching a worker from the director's worktree
+  without telling it to make its own (slice 2 shared it); proving slice 3 on
+  the real share (hung, see above), replaced by the mirror proof.
   Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
   `README.md`, `setup.md`, `purge.md`. Authority order: the operator's latest
   quoted words, then the decisions recorded here, then these next steps.
   Operator interventions this run: 3 (the launch answers above, one batch;
   the operator's hand edit of `purge.md`, 15 films kept; the keep/purge
   checkbox scope item for slice 4, one question and two answers).
+  Charter: as quoted in this section; the successor's brief repeats it.
 
 ## Current state (2026-12-15, after the re-org)
 
@@ -117,7 +130,9 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
 - 212 low-rated films purged (~398 GB) in an earlier round.
 - **1024 films, all matched** with OMDb genres and ratings (TVDB-only rows were
   re-looked-up on OMDb by IMDb id; messy names fixed via 45 rows in
-  `~/Documents/__ai/ai_nas/overrides.csv`). `films.csv` comes from `scan`.
+  `~/Documents/__ai/ai_nas/overrides.csv`). `films.csv` comes from `scan`
+  (SUPERSEDED 2026-12-16: `scan` now writes `library.json`; `films.csv` is
+  kept only as the migration source).
 - Re-org applied: each film sits in its **most specific genre** (`GENRE_RANK`,
   Action ranked broadest), each series in one `<Genre>/<Series>/` folder
   (`SERIES_ALIAS` names, `SERIES_GENRE` pins, e.g. `Sci-Fi/Star Wars` with all
@@ -176,6 +191,9 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
    edit"); delete a line to keep that film. Then `purge --source ~/mnt/video`
    (dry run, then `--apply`) deletes only the films still listed. `move` keeps
    its paths current; a path no longer on disk stops the purge.
+   SUPERSEDED 2026-12-16 by the `purge.md` checkboxes (tick to keep,
+   remembered by IMDb id in `library.json`; `purge` deletes only unticked
+   lines); see the Target design section, Keep/purge checkboxes.
 3. A film placed wrongly: add a row to `overrides.csv` (title/year, imdb_id, or
    franchise), then re-run steps from `enrich`.
 
@@ -344,8 +362,7 @@ Resolved 2026-12-16:
   which OMDb dates 2017; the row says 2016 to match the folder), `enrich` picked
   it up as Horror, and `move --apply` moved the folder from `Documentary/` to
   `Horror/`; a fresh `move` dry run plans 0. The report no longer lists it as
-  low-rated. Its `purge.md` line is still there, with the path
-  rewritten by the move; it names the making-of and should be reviewed.
+  low-rated. Its stale `purge.md` line was dropped in 57f34c2 (60 films).
 
 ### 12. `purged.csv` is overwritten on every run (resolved, 2026-12-15)
 The record of the first round's 212 deletions is gone (one row survives).
