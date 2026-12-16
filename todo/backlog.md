@@ -413,25 +413,67 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
   been run on a small synthetic tree.
 - **Rename folders to `Title (Year)`?** Better Plex matching, readable folders.
 
-## Target design: one local record per film (decided, partly built)
+## Target design: one local record per film (built 2026-12-16)
 
 Operator, 2026-12-15: "this is a one off activity - we dont need to keep
 querying these movie databases once we have built a local cache against the
 films we have right - and also captured things like their idmb/rotten tomoatoe
 or any other movie rating?" Then "yes add it to the todo".
-- Done: gaps filled once (TVDB-only rows re-looked-up on OMDb by IMDb id; all
-  1024 matched), manual fixes live in `overrides.csv`, and `enrich` queries
-  online only for films not in the cache.
-- Open: build one local file keyed by IMDb id (e.g.
-  `~/Documents/__ai/ai_nas/library.json`) holding per film the path(s),
-  title/year, IMDb rating and votes, Rotten Tomatoes, Metacritic, each source's
-  genres and the chosen genre, series and superhero flag, match source, and a
-  manual override field (genre, series, keep/purge, match). Have `report`,
-  `purge` and `move` read only that file, with `move`/`purge --apply` updating
-  it; a re-scan only adds new folders and keeps existing films matched to their
-  record by path; look a film up online only when it has no record or on a refresh flag.
-  The caches are keyed on parsed `title|year`, so renaming a folder or changing
-  the parser misses them; keying on IMDb id fixes that.
+- Done earlier: gaps filled once (TVDB-only rows re-looked-up on OMDb by IMDb
+  id; all 1024 matched), manual fixes in `overrides.csv`.
+- **Built**: `library.json` in the workdir (`{"version": 1, "films": {key: record}, "manual_by_id": {imdb id: manual}}`).
+  Key: the IMDb id; a film with no id yet (new, not found, an episode) gets
+  `x:<12 hex of sha1(first path)>` and is re-filed under its id when `enrich`
+  resolves it (records that turn out to be one film are merged). Record:
+  `imdb_id`, `status` (new, matched, no_genre, not_found, deferred, tv, error),
+  `title`, `year`, `type`, `source` (omdb/tmdb/tvdb), `imdb_rating`,
+  `imdb_votes`, `rt_rating`, `metacritic`, `genres` (per source), `genre` (the
+  chosen one), `franchise`, `superhero`, `files` (`path`, `filename`, scan
+  `title`, `year`; several for a film in several files), `override` (the
+  `overrides.csv` match applied, to notice a changed row), `refresh`, and
+  `manual` (`genre`, `series`, `decision` keep/purge), which no step
+  overwrites; manual genre/series replace the looked-up values when rows are
+  built, so `move` and `report` see them.
+- **What reads and writes it**: every command loads it; `library_rows` turns
+  it into the same CSV-shaped rows the planning code always used, so genre
+  placement, collections and `purge.md` come out unchanged (checked: same 75
+  candidates, move dry run 0). Writers: `scan` (new folders get a record, a
+  film keeps its record by path, a folder moved outside the script is re-pathed
+  by folder and file name, a vanished path is dropped; a film left with no file is dropped, its `manual`
+  fields kept under `manual_by_id` by IMDb id and put back by `enrich` when the
+  film is filed under that id again), `enrich` (only films
+  with status new/not_found/deferred/error, a `refresh` flag or `--refresh`, or
+  a changed `overrides.csv` row; a refresh that finds nothing keeps the old
+  match), `franchise`, `report` (stores ticks and additions from `purge.md`),
+  `move --apply` (rewrites file paths), `purge --apply` (drops the deleted
+  files and any film left with none).
+- **Migration** (`migrate`, no online lookups): `films_enriched.csv` rows
+  grouped by IMDb id (1024 files into 1012 films, all keyed by id), the
+  `overrides.csv` match per film, Metacritic and the other sources' genres
+  taken from the OMDb/TMDB/TVDB caches already on disk.
+- **CSVs**: `films.csv` and `films_enriched.csv` are no longer written or read
+  (kept on disk only as the migration source); `omdb_cache.json`,
+  `tmdb_cache.json`, `tvdb_cache.json` and `wikidata_franchise_cache.json` stay
+  (enrich and franchise still read them for films with no record);
+  `overrides.csv` stays (hand-edited input read by enrich, franchise, purge);
+  `moves.csv`, `tidy.csv`, `scan_review.csv`, `low_rated.csv` and
+  `low_rated_collections.csv` stay as review outputs; `purged.csv` stays as the
+  permanent audit.
+- **Keep/purge checkboxes**: `report` first reads the existing `purge.md`: a
+  ticked line becomes a keep decision on its film (by IMDb id), a line added
+  under "Add to purge" (name, or path in backticks) becomes a purge decision
+  (listed under "Added by you"), an unticked line under Kept clears the keep.
+  Lines it cannot match stay under "Add to purge" and are reported. It then
+  writes candidates unticked by genre, Added by you, Add to purge, Kept
+  (ticked). `purge` deletes only unticked lines, skips a film whose decision is
+  keep, and keeps the existing rules (inside the share, a video, no doubtful
+  match). `--purge-list` points both at another file.
+- Deviation noted: the operator's 15 removals are 314d00b (76 films) against
+  cf5ba7b (61); a302317 against cf5ba7b gives 11 because slice 2 added four.
+  All 15 matched by path and are keep decisions in the real `library.json`.
+- Not built: a refresh flag per film is set by hand in `library.json` or
+  `enrich --refresh`; there is no command to edit `manual` fields other than
+  the checkboxes.
 
 ## Housekeeping
 

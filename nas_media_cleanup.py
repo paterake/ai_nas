@@ -5,20 +5,26 @@
 # ///
 """NAS media cleanup: rate films with OMDb and sort them into genre folders.
 
-Pipeline. Each step is a subcommand and reads the previous step's output:
+Pipeline. Each step is a subcommand; all of them read and write one local
+record per film, library.json in the workdir, keyed on the IMDb id:
 
-  scan      list video files under the source folder, parse title/year  -> films.csv
-  enrich    resolve identity, ratings and genre via OMDb, then TMDB/TVDB -> films_enriched.csv
+  migrate   one-off: build library.json from films_enriched.csv, overrides.csv
+            and the lookup caches (no online lookups)               -> library.json
+  scan      list film folders under the source folder, parse title/year; new
+            folders get a record, existing films keep theirs        -> library.json
+  enrich    resolve identity, ratings and genre via OMDb, then TMDB/TVDB, only
+            for films with no match yet (or --refresh)              -> library.json
   franchise tag each film with its Wikidata film-series franchise and
-            superhero flag, keyed on its IMDb id, via its own cache -> films_enriched.csv
+            superhero flag, keyed on its IMDb id, via its own cache -> library.json
   report    list low-rated films for review    -> purge.md (in this repo) + low_rated.csv
-            (films in a trilogy/box set are held back separately)
+            (films in a trilogy/box set are held back separately). Tick a film
+            in purge.md to keep it; the tick is remembered in library.json.
   tidy      strip everything but video and subtitle files from each
             film folder                                               -> tidy.csv
   move      move films into <dest>/<Genre>/<folder> (a franchise shared by
             several films nests under its genre; superhero films land in
             <dest>/Superhero/); dry-run unless --apply                -> moves.csv
-  purge     delete the films still listed in purge.md (dry-run unless --apply)
+  purge     delete the unticked films listed in purge.md (dry-run unless --apply)
             and append each deletion to                                -> purged.csv
 
 Examples:
@@ -38,6 +44,7 @@ credentials with secret-set DS_VIDEO_ADMIN_USER / DS_VIDEO_ADMIN_PASS, then pass
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -236,6 +243,238 @@ def workdir_of(args) -> Path:
     return d
 
 
+# ------------------------------------------------------------------------ library
+
+# One local record per film, in library.json in the workdir. Every command reads
+# it; scan, enrich, franchise, report, move --apply and purge --apply write it.
+# Shape: {"version": 1, "films": {<key>: <record>}} where the key is the IMDb id
+# ("tt0111161"), or "x:<12 hex>" (a hash of the first path seen) for a film with
+# no id yet (new, not found, an episode). A record is
+#   imdb_id, status (new|matched|no_genre|not_found|deferred|tv|error: ...),
+#   title, year, type, source (omdb|tmdb|tvdb), imdb_rating, imdb_votes,
+#   rt_rating, metacritic, genres {source: [names]}, genre (the chosen one),
+#   franchise, superhero, files [{path, filename, title, year}],
+#   override (the overrides.csv match applied), refresh (true = look it up again),
+#   manual {genre, series, decision: keep|purge}: hand-set, never overwritten.
+# Top level also has manual_by_id {<imdb id>: manual}: the manual fields of a film
+# whose last file scan found gone, put back by rekey() when enrich files a record
+# under that id again.
+LIBRARY_FILE = "library.json"
+LIBRARY_VERSION = 1
+RESOLVED = {"matched", "no_genre", "tv"}   # statuses enrich does not look up again
+
+
+def fallback_key(path: str, taken=()) -> str:
+    """x:<hash of the path>; a key already in `taken` (a record moved off that
+    path keeps its old key) gets a numbered variant instead of being replaced."""
+    n, key = 0, "x:" + hashlib.sha1(path.encode()).hexdigest()[:12]
+    while key in taken:
+        n += 1
+        key = "x:" + hashlib.sha1(f"{path}#{n}".encode()).hexdigest()[:12]
+    return key
+
+
+def load_library(workdir: Path, create: bool = False) -> dict:
+    p = workdir / LIBRARY_FILE
+    if p.exists():
+        return json.loads(p.read_text())
+    if create:
+        return {"version": LIBRARY_VERSION, "films": {}}
+    sys.exit(f"error: {p} is missing - run `migrate` (from films_enriched.csv) or `scan` first")
+
+
+def save_library(workdir: Path, lib: dict) -> None:
+    p = workdir / LIBRARY_FILE
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(lib, indent=1, ensure_ascii=False))
+    tmp.replace(p)
+
+
+def _num(v, cast):
+    try:
+        return cast(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _s(v) -> str:
+    return "" if v is None else str(v)
+
+
+def new_record(path: str, filename: str, title: str, year: str) -> dict:
+    return {"imdb_id": "", "status": "new", "title": "", "year": "", "type": "", "source": "",
+            "imdb_rating": None, "imdb_votes": "", "rt_rating": None, "metacritic": None,
+            "genres": {}, "genre": "", "franchise": "", "superhero": False,
+            "files": [{"path": path, "filename": filename, "title": title, "year": year}],
+            "override": {}, "manual": {}}
+
+
+def apply_result(rec: dict, row: dict) -> None:
+    """Copy one enrich result row (the CSV-shaped dict) into its record."""
+    rec["status"] = row["status"]
+    rec["imdb_id"] = row.get("imdb_id", "")
+    rec["title"], rec["year"] = row.get("matched_title", ""), row.get("matched_year", "")
+    rec["type"], rec["source"] = row.get("type", ""), row.get("source", "")
+    rec["imdb_rating"] = _num(row.get("imdb_rating"), float)
+    rec["imdb_votes"] = row.get("imdb_votes", "")
+    rec["rt_rating"] = _num(row.get("rt_rating"), int)
+    rec["metacritic"] = _num(row.get("metacritic"), int)
+    rec["genre"] = row.get("main_genre", "")
+    names = split_genres(row.get("genres", ""))
+    if row.get("source") and names:
+        rec.setdefault("genres", {})[row["source"]] = names
+
+
+def library_rows(lib: dict) -> list[dict]:
+    """One CSV-shaped row per film file, for the commands that plan on rows.
+
+    Manual genre/series replace the looked-up ones here, so move and report see
+    the operator's choice without the looked-up data being lost."""
+    rows = []
+    for key, rec in lib["films"].items():
+        man = rec.get("manual") or {}
+        names = (rec.get("genres") or {}).get(rec.get("source", "")) or []
+        genre = rec.get("genre", "")
+        if man.get("genre"):
+            names, genre = [man["genre"]], man["genre"]
+        for f in rec["files"]:
+            rows.append({
+                "path": f["path"], "filename": f["filename"], "title": f["title"], "year": f["year"],
+                "status": rec.get("status", ""), "matched_title": rec.get("title", ""),
+                "matched_year": rec.get("year", ""), "imdb_id": rec.get("imdb_id", ""),
+                "type": rec.get("type", ""), "imdb_rating": _s(rec.get("imdb_rating")),
+                "imdb_votes": rec.get("imdb_votes", ""), "rt_rating": _s(rec.get("rt_rating")),
+                "metacritic": _s(rec.get("metacritic")), "main_genre": genre,
+                "genres": ", ".join(names), "source": rec.get("source", ""),
+                "franchise": man.get("series") or rec.get("franchise", ""),
+                "superhero": "1" if rec.get("superhero") else "",
+                "key": key, "decision": man.get("decision", "")})
+    return rows
+
+
+def path_index(lib: dict) -> dict[str, str]:
+    """Video path -> record key."""
+    return {f["path"]: k for k, rec in lib["films"].items() for f in rec["files"]}
+
+
+def rekey(lib: dict) -> None:
+    """Re-file every record under its IMDb id (when it has one), merging records
+    that turn out to be the same film (files joined, manual fields kept)."""
+    out: dict = {}
+    for key, rec in lib["films"].items():
+        k = rec.get("imdb_id") or key
+        if k in out:
+            into = out[k]
+            have = {f["path"] for f in into["files"]}
+            into["files"] += [f for f in rec["files"] if f["path"] not in have]
+            for name, val in (rec.get("manual") or {}).items():
+                into.setdefault("manual", {}).setdefault(name, val)
+        else:
+            out[k] = rec
+    saved = lib.get("manual_by_id", {})
+    for k, rec in out.items():
+        if k in saved:                    # a film that came back under a new folder
+            for name, val in saved.pop(k).items():
+                rec.setdefault("manual", {}).setdefault(name, val)
+    lib["films"] = out
+
+
+def rewrite_library_paths(lib: dict, src: str, dest: str) -> None:
+    """Point files at a moved item: whole path components only (Alien is not Aliens)."""
+    for rec in lib["films"].values():
+        for f in rec["files"]:
+            p = f["path"]
+            if p == src:
+                f["path"] = dest
+            elif p.startswith(src + "/"):
+                f["path"] = dest + p[len(src):]
+
+
+def remove_library_paths(lib: dict, gone: str) -> None:
+    """Forget the files under a deleted item; a film left with no file is dropped."""
+    for key in list(lib["films"]):
+        rec = lib["films"][key]
+        rec["files"] = [f for f in rec["files"]
+                        if f["path"] != gone and not f["path"].startswith(gone + "/")]
+        if not rec["files"]:
+            del lib["films"][key]
+
+
+def override_match(ov: dict) -> dict:
+    """The part of an overrides.csv row that decides the match (for change detection)."""
+    return {k: (ov.get(k) or "").strip() for k in ("title", "year", "imdb_id")
+            if (ov.get(k) or "").strip()}
+
+
+def override_for(overrides: dict, path: str, filename: str) -> dict:
+    return overrides.get(Path(path).parent.name) or overrides.get(filename) or {}
+
+
+def migrate_csv(workdir: Path) -> dict:
+    """Build the library from films_enriched.csv, overrides.csv and the caches.
+    No online lookups: genres of the other sources and Metacritic come from the
+    caches already on disk."""
+    src = workdir / "films_enriched.csv"
+    if not src.exists():
+        sys.exit(f"error: {src} is missing; nothing to migrate")
+    rows = list(csv.DictReader(src.open()))
+    overrides = load_overrides(workdir / "overrides.csv")
+    omdb_by = {}
+    for ck, d in load_cache(workdir / "omdb_cache.json").items():
+        if isinstance(d, dict) and d.get("Response") != "False" and d.get("imdbID"):
+            if ck.startswith("id|") or d["imdbID"] not in omdb_by:
+                omdb_by[d["imdbID"]] = d
+    tmdb_by = {}
+    for raw in load_cache(workdir / "tmdb_cache.json").values():
+        iid = (raw.get("external_ids") or {}).get("imdb_id") if raw else ""
+        if iid:
+            tmdb_by[iid] = reconcile_genres(g.get("name", "") for g in raw.get("genres") or [])
+    tvdb_by = {}
+    for raw in load_cache(workdir / "tvdb_cache.json").values():
+        iid = tvdb_imdb_id(raw) if raw else ""
+        if iid:
+            tvdb_by[iid] = reconcile_genres(g.get("name", "") for g in raw.get("genres") or [])
+    films: dict = {}
+    for r in rows:
+        imdb = (r.get("imdb_id") or "").strip()
+        key = imdb or fallback_key(r["path"])
+        f = {"path": r["path"], "filename": r["filename"], "title": r["title"], "year": r["year"]}
+        if key in films:
+            films[key]["files"].append(f)
+            continue
+        rec = new_record(r["path"], r["filename"], r["title"], r["year"])
+        apply_result(rec, r)
+        rec["franchise"] = r.get("franchise", "")
+        rec["superhero"] = (r.get("superhero") or "").strip() == "1"
+        rec["override"] = override_match(override_for(overrides, r["path"], r["filename"]))
+        if imdb:
+            od = omdb_by.get(imdb)
+            if od:
+                rec["metacritic"] = extract_metacritic(od)
+                names = reconcile_genres(split_genres(od.get("Genre") or ""))
+                if names:
+                    rec["genres"].setdefault("omdb", names)
+            if tmdb_by.get(imdb):
+                rec["genres"].setdefault("tmdb", tmdb_by[imdb])
+            if tvdb_by.get(imdb):
+                rec["genres"].setdefault("tvdb", tvdb_by[imdb])
+        films[key] = rec
+    return {"version": LIBRARY_VERSION, "films": films}
+
+
+def cmd_migrate(args) -> None:
+    workdir = workdir_of(args)
+    out = workdir / LIBRARY_FILE
+    if out.exists() and not args.force:
+        sys.exit(f"error: {out} already exists; pass --force to rebuild it from the CSVs "
+                 f"(manual fields and decisions in it would be lost)")
+    lib = migrate_csv(workdir)
+    save_library(workdir, lib)
+    files = sum(len(r["files"]) for r in lib["films"].values())
+    keyed = sum(1 for k in lib["films"] if not k.startswith("x:"))
+    print(f"wrote {out}: {len(lib['films'])} films ({keyed} keyed by IMDb id), {files} files")
+
+
 # Scan-only side-file names (samples, trailers, extras). Deliberately separate from
 # SKIP_NAMES, which is tidy's delete rule. Matched against a whole lowercased stem
 # or folder name; "extra" counts only as the entire name.
@@ -266,13 +505,13 @@ def _scan_watchdog() -> None:
     """A dead SMB link blocks a listing in the kernel and no exception ever comes.
     This thread is independent of the walk: if one folder takes longer than the
     deadline it names the folder and ends the process (non-zero) so the scan
-    never hangs; films.csv is only written after a complete walk."""
+    never hangs; library.json is only written after a complete walk."""
     while True:
         time.sleep(5)
         if _SCAN_WATCH["t"] and time.monotonic() - _SCAN_WATCH["t"] > SCAN_DIR_DEADLINE:
             sys.stderr.write(f"error: listing {_SCAN_WATCH['path']} did not finish in "
                              f"{SCAN_DIR_DEADLINE}s (share stalled?); scan aborted, "
-                             f"films.csv not written\n")
+                             f"library.json not written\n")
             sys.stderr.flush()
             os._exit(2)
 SCAN_TV = re.compile(r"s\d{1,2}e\d{1,3}|season[ ._-]?\d+", re.I)
@@ -287,7 +526,7 @@ def _scan_dir(path: str, skip: Path | None, out: list, extras: list) -> None:
         with os.scandir(path) as it:
             entries = sorted(it, key=lambda e: e.name)
     except OSError as exc:
-        sys.exit(f"error: cannot list {path}: {exc}; scan aborted, films.csv not written")
+        sys.exit(f"error: cannot list {path}: {exc}; scan aborted, library.json not written")
     vids, subs = [], []
     for e in entries:
         if e.name.startswith("."):
@@ -316,15 +555,11 @@ def cmd_scan(args) -> None:
     root = resolve_root(args)
     dest = Path(args.dest).expanduser().resolve() if args.dest else None
     workdir = workdir_of(args)
-    out = workdir / "films.csv"
+    lib = load_library(workdir, create=True)
     # Carry existing parses forward by video path so enrich cache keys and
     # overrides keep matching the films already looked up.
-    known: dict[str, tuple[str, str]] = {}
-    for name in ("films_enriched.csv", "films.csv"):
-        f = workdir / name
-        if f.exists():
-            for r in csv.DictReader(f.open()):
-                known.setdefault(r["path"], (r["title"], r["year"]))
+    known: dict[str, tuple[str, str]] = {
+        f["path"]: (f["title"], f["year"]) for rec in lib["films"].values() for f in rec["files"]}
     folders: list = []
     extras: list = []
     threading.Thread(target=_scan_watchdog, daemon=True).start()
@@ -368,11 +603,38 @@ def cmd_scan(args) -> None:
     in_root = sum(1 for kp in known if kp.startswith(prefix))
     if in_root and len(rows) < in_root / 2:
         sys.exit(f"error: scan found only {len(rows)} films but {in_root} under {root} are on file; "
-                 f"share looks empty or partly unreachable; films.csv not written")
-    with out.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["path", "filename", "title", "year"])
-        w.writeheader()
-        w.writerows(rows)
+                 f"share looks empty or partly unreachable; library.json not written")
+    # Merge into the library: a film keeps its record by path; a folder moved
+    # outside the script (same folder and file name) is re-pathed, not re-added;
+    # a new folder gets a record; a path under this root that is gone is dropped.
+    seen, index = {r["path"] for r in rows}, path_index(lib)
+    excl = str(dest) if dest else None
+    orphans = [(k, f) for k, rec in lib["films"].items() for f in rec["files"]
+               if f["path"].startswith(prefix) and f["path"] not in seen
+               and not (excl and (f["path"] == excl or f["path"].startswith(excl + "/")))]
+    added = adopted = 0
+    for r in rows:
+        if r["path"] in index:
+            continue
+        same = next((o for o in orphans if Path(o[1]["path"]).name == r["filename"]
+                     and Path(o[1]["path"]).parent.name == Path(r["path"]).parent.name), None)
+        if same:
+            orphans.remove(same)
+            same[1]["path"] = r["path"]
+            adopted += 1
+        else:
+            lib["films"][fallback_key(r["path"], lib["films"])] = new_record(
+                r["path"], r["filename"], r["title"], r["year"])
+            added += 1
+        index[r["path"]] = ""
+    for k, f in orphans:
+        lib["films"][k]["files"].remove(f)
+        if not lib["films"][k]["files"]:
+            gone = lib["films"].pop(k)
+            if gone.get("manual") and gone.get("imdb_id"):   # remembered by IMDb id
+                lib.setdefault("manual_by_id", {})[gone["imdb_id"]] = gone["manual"]
+    save_library(workdir, lib)
+    out = workdir / LIBRARY_FILE
     with (workdir / "scan_review.csv").open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["folder", "reason"])
@@ -380,7 +642,8 @@ def cmd_scan(args) -> None:
     if extras:
         print(f"{len(extras)} sample/extras items skipped (listed in scan_review.csv)")
     print(f"scanned {len(rows)} video files in {len(folders)} folders under {root} "
-          f"({skipped} unparsed) in {time.monotonic() - t0:.1f}s\nwrote {out}")
+          f"({skipped} unparsed) in {time.monotonic() - t0:.1f}s; {added} new, {adopted} re-pathed, "
+          f"{len(orphans)} gone\nwrote {out}")
     if review:
         print(f"{len(review)} folders flagged for review -> {workdir / 'scan_review.csv'}")
         for d, why in review:
@@ -529,6 +792,16 @@ def extract(data: dict):
     return imdb, rt, genres
 
 
+def extract_metacritic(data: dict):
+    """Metacritic score (0-100) from an OMDb response, or None."""
+    for r in data.get("Ratings", []):
+        if r.get("Source") == "Metacritic":
+            num = re.match(r"\d+", r.get("Value", "") or "")
+            return int(num.group()) if num else None
+    m = data.get("Metascore") or ""
+    return int(m) if m.isdigit() else None
+
+
 # --------------------------- multi-source resolver ---------------------------
 # OMDb is primary; TMDB and TVDB fill in when OMDb has no match (or when its
 # quota is spent, so the cache and the other providers still get a chance).
@@ -549,8 +822,8 @@ TVDB_URL = "https://api4.thetvdb.com/v4"
 TVDB_TOKEN = ""  # one TVDB login per run, reused for every lookup
 # A row that resolved to nothing: every resolver column blank, source included.
 BLANK_RESULT = {"matched_title": "", "matched_year": "", "imdb_id": "", "type": "",
-                "imdb_rating": "", "imdb_votes": "", "rt_rating": "", "main_genre": "",
-                "genres": "", "source": ""}
+                "imdb_rating": "", "imdb_votes": "", "rt_rating": "", "metacritic": "",
+                "main_genre": "", "genres": "", "source": ""}
 
 # A trailing opening bracket with no closing partner (the existing BRACKET_GROUP
 # only strips balanced groups, so e.g. "['1080p" would survive it).
@@ -611,7 +884,7 @@ def pick_genre(genres) -> str:
 
 
 def make_record(source, title="", year="", imdb_id="", type_="",
-                imdb_rating="", imdb_votes="", rt_rating="", genres=()) -> dict:
+                imdb_rating="", imdb_votes="", rt_rating="", genres=(), metacritic="") -> dict:
     """A normalized lookup record; every value is a string ('' when unknown)."""
     genres = reconcile_genres(genres)
     return {
@@ -623,6 +896,7 @@ def make_record(source, title="", year="", imdb_id="", type_="",
         "imdb_rating": "" if imdb_rating is None else imdb_rating,
         "imdb_votes": imdb_votes or "",
         "rt_rating": "" if rt_rating is None else rt_rating,
+        "metacritic": "" if metacritic is None else metacritic,
         "main_genre": pick_genre(genres),
         "genres": ", ".join(genres),
     }
@@ -633,7 +907,7 @@ def omdb_record(data: dict) -> dict:
     imdb, rt, genres = extract(data)
     return make_record("omdb", data.get("Title", ""), data.get("Year", ""),
                        data.get("imdbID", ""), data.get("Type", ""), imdb,
-                       data.get("imdbVotes", ""), rt, genres)
+                       data.get("imdbVotes", ""), rt, genres, extract_metacritic(data))
 
 
 def _json_ok(resp) -> dict:
@@ -746,7 +1020,25 @@ def tvdb_lookup(session, key, title, year, cache) -> dict | None:
 def cmd_enrich(args) -> None:
     global TVDB_TOKEN
     workdir = workdir_of(args)
-    films = list(csv.DictReader((workdir / "films.csv").open()))
+    lib = load_library(workdir)
+    overrides = load_overrides(workdir / "overrides.csv")
+    if args.refresh:
+        for rec in lib["films"].values():
+            if rec.get("status") != "tv":
+                rec["refresh"] = True
+    # Only a film with no match yet, a refresh flag, or a changed overrides.csv row is looked up.
+    films = []
+    for key, rec in lib["films"].items():
+        f0 = rec["files"][0]
+        if (rec.get("status") in RESOLVED and not rec.get("refresh")
+                and override_match(override_for(overrides, f0["path"], f0["filename"]))
+                == (rec.get("override") or {})):
+            continue
+        films.append({"path": f0["path"], "filename": f0["filename"], "title": f0["title"],
+                      "year": f0["year"], "key": key})
+    if not films:
+        print(f"nothing to look up: all {len(lib['films'])} films have a record")
+        return
     apikey = args.apikey or os.environ.get("OMDB_API_KEY")
     if not apikey:
         sys.exit("error: set $OMDB_API_KEY (secret-set OMDB_API_KEY) or pass --apikey")
@@ -759,13 +1051,6 @@ def cmd_enrich(args) -> None:
     session = build_session()
     out_rows, lookups = [], 0
     quota_stopped = False
-    overrides = load_overrides(workdir / "overrides.csv")
-    # The franchise/superhero tags come from the `franchise` step, not from here:
-    # carry them over by path so a re-enrich does not wipe them.
-    prior_tags = {}
-    enriched_path = workdir / "films_enriched.csv"
-    if enriched_path.exists():
-        prior_tags = {r["path"]: r for r in csv.DictReader(enriched_path.open())}
 
     def by_id(imdb_id):
         """(OMDb record or None, blocked) for an IMDb id; counts against --max-lookups."""
@@ -790,8 +1075,6 @@ def cmd_enrich(args) -> None:
         return (omdb_record(data) if data.get("Response") != "False" else None), False
 
     for i, row in enumerate(films, 1):
-        prior = prior_tags.get(row["path"], {})
-        row["franchise"], row["superhero"] = prior.get("franchise", ""), prior.get("superhero", "")
         if is_tv(row["path"]):
             row.update(BLANK_RESULT)
             row["status"] = "tv"      # episodes are not films: no lookups, never moved
@@ -908,26 +1191,32 @@ def cmd_enrich(args) -> None:
         out_rows.append(row)
         if i % 25 == 0:
             print(f"  {i}/{len(films)} ({lookups} new OMDb lookups this run)", file=sys.stderr)
-    fields = ["path", "filename", "title", "year", "status", "matched_title", "matched_year",
-              "imdb_id", "type", "imdb_rating", "imdb_votes", "rt_rating", "main_genre", "genres",
-              "source", "franchise", "superhero"]
-    out = workdir / "films_enriched.csv"
-    with out.open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        w.writerows(out_rows)
+    for row in out_rows:
+        rec = lib["films"][row["key"]]
+        if rec.get("status") in RESOLVED and row["status"] not in RESOLVED:
+            continue          # a refresh that found nothing (or was blocked) keeps the old match
+        apply_result(rec, row)
+        rec["override"] = override_match(override_for(overrides, row["path"], row["filename"]))
+        rec.pop("refresh", None)
+    rekey(lib)
+    save_library(workdir, lib)
     matched = sum(1 for r in out_rows if r["status"] == "matched")
-    print(f"{matched}/{len(out_rows)} matched, {lookups} new OMDb lookups this run\nwrote {out}")
+    print(f"{matched}/{len(out_rows)} matched, {lookups} new OMDb lookups this run\n"
+          f"wrote {workdir / LIBRARY_FILE}")
 
 
 # ------------------------------------------------------------------------- report
 
-# The purge list lives in this repo, as Markdown the operator edits: a film whose
-# line is deleted is kept. Each line ends with the film's path in backticks,
-# relative to the root named in the header; purge reads only those paths.
+# The purge list lives in this repo, as Markdown the operator edits. Every
+# candidate is a checkbox line; a ticked line (`- [x]`) means keep and is
+# remembered in library.json; an unticked one is what `purge` deletes. Each line
+# ends with the film's path in backticks, relative to the root named in the
+# header; purge reads only those paths.
 PURGE_LIST = Path(__file__).resolve().parent / "purge.md"
 PURGE_ROOT = re.compile(r"^Paths are relative to `([^`]+)`")
-PURGE_ITEM = re.compile(r"^\s*[-*+]\s.*`([^`]+)`\s*$")
+PURGE_ITEM = re.compile(r"^\s*[-*+]\s+(?:\[([ xX])\]\s+)?(.+?)\s*$")
+PURGE_PATH = re.compile(r"`([^`]+)`\s*$")
+ADD_SECTION, KEPT_SECTION = "add to purge", "kept"
 
 
 def home_short(p: Path) -> str:
@@ -938,47 +1227,85 @@ def home_short(p: Path) -> str:
         return str(p)
 
 
-def write_purge_list(path: Path, rows: list[dict], root: Path) -> None:
-    """Write the drop candidates as an editable Markdown list grouped by genre."""
+def purge_line(r: dict, root: Path, box: str) -> str:
+    rt = f"{r['rt_rating']}%" if r.get("rt_rating") else "-"
+    rel = Path(r["path"]).relative_to(root)
+    return (f"- [{box}] {r.get('matched_title') or r['title']} ({r.get('matched_year') or r['year']})"
+            f" — IMDb {r.get('imdb_rating') or '-'}, RT {rt} — `{rel}`")
+
+
+def _by_title(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda r: ((r.get("matched_title") or r["title"]).lower(),
+                                       r.get("matched_year") or ""))
+
+
+def write_purge_list(path: Path, to_purge: list[dict], added: list[dict], kept: list[dict],
+                     pending: list[dict], root: Path) -> None:
+    """Write the purge list: candidates by genre, films added by the operator, the
+    (empty) Add to purge section, then the Kept films. All but Kept are unticked."""
     by_genre: dict[str, list[dict]] = {}
-    for r in rows:
+    for r in to_purge:
         by_genre.setdefault(r.get("main_genre") or "Other", []).append(r)
     lines = ["# Purge list", "",
-             "Films `purge` will permanently delete. **Delete a line to keep that film.**",
-             "Re-running `report` rewrites this file: commit your edits first, then",
-             "`git diff` shows any film that came back.", "",
+             "Films `purge` will permanently delete: every unticked `- [ ]` line below.",
+             "**Tick a film (`- [x]`) to keep it.** Re-running `report` rewrites this file but",
+             "remembers every tick (in `library.json`, by IMDb id) and lists kept films under Kept.",
+             "Untick a film under Kept to make it a candidate again.", "",
              f"Paths are relative to `{home_short(root)}`.", "",
              "Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--apply`.",
-             "", f"{len(rows)} films.", ""]
+             "", f"{len(to_purge) + len(added)} to purge, {len(kept)} kept.", ""]
     for genre in sorted(by_genre):
-        films = sorted(by_genre[genre], key=lambda r: ((r.get("matched_title") or r["title"]).lower(),
-                                                       r.get("matched_year") or ""))
-        lines += [f"## {genre} ({len(films)})", ""]
-        for r in films:
-            rt = f"{r['rt_rating']}%" if r.get("rt_rating") else "-"
-            rel = Path(r["path"]).relative_to(root)
-            lines.append(f"- {r.get('matched_title') or r['title']} ({r.get('matched_year') or r['year']})"
-                         f" — IMDb {r.get('imdb_rating') or '-'}, RT {rt} — `{rel}`")
+        lines += [f"## {genre} ({len(by_genre[genre])})", ""]
+        lines += [purge_line(r, root, " ") for r in _by_title(by_genre[genre])]
+        lines.append("")
+    if added:
+        lines += [f"## Added by you ({len(added)})", ""]
+        lines += [purge_line(r, root, " ") for r in _by_title(added)]
+        lines.append("")
+    lines += ["## Add to purge", "",
+              "To purge a film the rating rule did not pick, add a line here with its name or its",
+              "path (in backticks, relative to the root above), e.g. `- [ ] Some Film (2001)`.",
+              "The next `report` records it and moves it to Added by you; a line it cannot",
+              "match stays here.", ""]
+    for it in pending:
+        lines.append(f"- [{'x' if it['checked'] else ' '}] {it['text']}")
+    if pending:
+        lines.append("")
+    lines += [f"## Kept ({len(kept)})", ""]
+    lines += [purge_line(r, root, "x") for r in _by_title(kept)]
+    if kept:
         lines.append("")
     path.write_text("\n".join(lines))
 
 
-def read_purge_list(path: Path) -> tuple[Path | None, list[str]]:
-    """(root from the header, relative paths of the films still listed)."""
-    root, rels = None, []
+def parse_purge_list(path: Path) -> tuple[Path | None, list[dict]]:
+    """(root from the header, every checkbox line as {checked, rel, text, section}).
+    A line without a checkbox (the older format) counts as unticked."""
+    root, items, section = None, [], ""
     for line in path.read_text().splitlines():
         if m := PURGE_ROOT.match(line):
             root = Path(m.group(1)).expanduser()
+        elif line.startswith("## "):
+            section = re.sub(r"\s*\(\d+\)\s*$", "", line[3:]).strip().lower()
         elif m := PURGE_ITEM.match(line):
-            rels.append(m.group(1))
-    return root, rels
+            pm = PURGE_PATH.search(m.group(2))
+            items.append({"checked": (m.group(1) or "").lower() == "x",
+                          "rel": pm.group(1) if pm else "", "text": m.group(2),
+                          "section": section})
+    return root, items
+
+
+def read_purge_list(path: Path) -> tuple[Path | None, list[str]]:
+    """(root from the header, relative paths of the films left unticked)."""
+    root, items = parse_purge_list(path)
+    return root, [i["rel"] for i in items if i["rel"] and not i["checked"]]
 
 
 def rewrite_purge_list(path: Path, src: str, dest: str) -> None:
     """Point purge.md at a moved item, as rewrite_paths does for the CSVs."""
     if not path.exists():
         return
-    root, _ = read_purge_list(path)
+    root, _ = parse_purge_list(path)
     if root is None:
         return
     try:
@@ -989,6 +1316,56 @@ def rewrite_purge_list(path: Path, src: str, dest: str) -> None:
     new = text.replace(f"`{rs}`", f"`{rd}`").replace(f"`{rs}/", f"`{rd}/")
     if new != text:
         path.write_text(new)
+
+
+def keys_for_path(idx: dict[str, str], root: Path, rel: str) -> set[str]:
+    p = Path(rel).expanduser()
+    s = str(p if p.is_absolute() else root / p)
+    return {k for path, k in idx.items() if path == s or path.startswith(s + "/")}
+
+
+def keys_for_name(rows: list[dict], text: str) -> set[str]:
+    """Library keys of the film a hand-typed 'Title' or 'Title (Year)' names."""
+    text = re.split(r"\s+—\s+", text)[0].strip().strip("`")
+    m = re.match(r"^(.*?)\s*\(((?:19|20)\d{2})\)$", text)
+    name, year = (m.group(1), m.group(2)) if m else (text, "")
+    want = _norm_title(name)
+    if not want:
+        return set()
+    return {r["key"] for r in rows
+            if want in (_norm_title(r["matched_title"]), _norm_title(r["title"]),
+                        _norm_title(Path(r["path"]).parent.name))
+            and (not year or year in (r["matched_year"], r["year"]))}
+
+
+def sync_purge_decisions(lib: dict, items: list[dict], root: Path) -> list[dict]:
+    """Record the operator's ticks and additions from purge.md in the library.
+
+    A ticked line is a keep decision; an unticked line under Add to purge is a
+    purge decision; an unticked line under Kept clears the keep. Returns the
+    lines that matched no film (they are written back, not lost)."""
+    idx, rows, pending = path_index(lib), library_rows(lib), []
+    for it in items:
+        if it["rel"]:
+            keys = keys_for_path(idx, root, it["rel"])
+        elif it["section"] == ADD_SECTION:
+            keys = keys_for_name(rows, it["text"])
+        else:
+            keys = set()
+        if not keys or (not it["rel"] and len(keys) > 1):
+            why = "ambiguous name" if len(keys) > 1 else "no such film in the library"
+            print(f"  not recorded ({why}): {it['text']}", file=sys.stderr)
+            pending.append(it)
+            continue
+        for k in keys:
+            man = lib["films"][k].setdefault("manual", {})
+            if it["checked"]:
+                man["decision"] = "keep"
+            elif it["section"] == ADD_SECTION:
+                man["decision"] = "purge"
+            elif it["section"] == KEPT_SECTION and man.get("decision") == "keep":
+                del man["decision"]
+    return pending
 
 
 # IMDb at or above this keeps a film whatever its Rotten Tomatoes score.
@@ -1076,7 +1453,17 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
 
 def cmd_report(args) -> None:
     workdir = workdir_of(args)
-    rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    lib = load_library(workdir)
+    if not lib["films"]:
+        sys.exit("error: library.json is empty - run scan/enrich first")
+    root = Path(os.path.commonpath([f["path"] for r in lib["films"].values() for f in r["files"]]))
+    pending = []
+    if PURGE_LIST.exists():
+        # Take the operator's ticks and additions from the existing list first.
+        list_root, items = parse_purge_list(PURGE_LIST)
+        pending = sync_purge_decisions(lib, items, list_root or root)
+        save_library(workdir, lib)
+    rows = library_rows(lib)
     collections = find_collections(rows)
     fields = list(rows[0].keys()) + ["collection"]
     low = [r for r in rows if r["status"] == "matched" and is_low(r["imdb_rating"], r["rt_rating"])]
@@ -1087,13 +1474,20 @@ def cmd_report(args) -> None:
     held = [r for r in low if r["collection"]]
     write_csv(workdir / "low_rated.csv", drop, fields)
     write_csv(workdir / "low_rated_collections.csv", held, fields)
-    root = Path(os.path.commonpath([r["path"] for r in rows]))
-    write_purge_list(PURGE_LIST, drop, root)
+    listed = {r["path"] for r in drop}
+    to_purge = [r for r in drop if r["decision"] != "keep"]
+    added = [r for r in rows if r["decision"] == "purge" and r["path"] not in listed]
+    kept = [r for r in rows if r["decision"] == "keep"]
+    write_purge_list(PURGE_LIST, to_purge, added, kept, pending, root)
     unmatched = [r for r in rows if r["status"] == "not_found"]
     # A provider matched the film but had no genre for it, so it stays in _Unknown/.
     # Surface it here too, or a resolved-but-genre-less film is invisible everywhere.
     no_genre = [r for r in rows if r["status"] == "no_genre"]
-    print(f"{len(drop)} low-rated films to review (IMDb <= 5 or RT < 60%, unless IMDb >= 7) -> {PURGE_LIST}")
+    print(f"{len(drop)} low-rated candidates (IMDb <= 5 or RT < 60%, unless IMDb >= 7): "
+          f"{len(to_purge)} to purge, {len(listed & {r['path'] for r in kept})} kept "
+          f"-> {PURGE_LIST}")
+    print(f"{len(added)} films added by you to purge, {len(kept)} kept in all, "
+          f"{len(pending)} lines not matched")
     print(f"{len(held)} low-rated films held back as part of a collection "
           f"-> {workdir / 'low_rated_collections.csv'}")
     print(f"{len(unmatched)} films not found on OMDb, {len(no_genre)} matched without a genre")
@@ -1104,7 +1498,7 @@ def cmd_report(args) -> None:
 
 def cmd_summary(args) -> None:
     workdir = workdir_of(args)
-    rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    rows = library_rows(load_library(workdir))
     counts: dict[str, int] = {}
     for r in rows:
         if r["status"] == "matched":
@@ -1256,20 +1650,14 @@ def franchise_of(entry: dict, title: str = "") -> tuple[str, str]:
 
 def cmd_franchise(args) -> None:
     workdir = workdir_of(args)
-    path = workdir / "films_enriched.csv"
-    rows = list(csv.DictReader(path.open()))
-    if not rows:
-        sys.exit("error: films_enriched.csv is empty - run scan/enrich first")
-    fields = list(rows[0].keys())
-    for col in ("franchise", "superhero"):
-        if col not in fields:
-            fields.append(col)
+    lib = load_library(workdir)
+    if not lib["films"]:
+        sys.exit("error: library.json is empty - run scan/enrich first")
     overrides = load_overrides(workdir / "overrides.csv")
     cache_path = workdir / "wikidata_franchise_cache.json"
     cache = load_cache(cache_path)
     session = build_session()
-    imdb_ids = [(r.get("imdb_id") or "").strip() for r in rows]
-    imdb_ids = [i for i in imdb_ids if i]
+    imdb_ids = [r["imdb_id"] for r in lib["films"].values() if r.get("imdb_id")]
     try:
         fetch_franchises(session, imdb_ids, cache)
     except requests.RequestException as exc:
@@ -1277,26 +1665,21 @@ def cmd_franchise(args) -> None:
                  "  nothing written; rerun when Wikidata is reachable")
     save_cache(cache_path, cache)
     with_franchise = superheroes = 0
-    for row in rows:
-        row.pop("franchise", None)
-        row.pop("superhero", None)
-        imdb = (row.get("imdb_id") or "").strip()
-        entry = cache.get(imdb, {})
-        row["franchise"], row["superhero"] = franchise_of(
-            entry, row.get("matched_title") or row.get("title") or "")
+    for rec in lib["films"].values():
+        imdb = rec.get("imdb_id", "")
+        f0 = rec["files"][0]
+        franchise, hero = franchise_of(cache.get(imdb, {}), rec.get("title") or f0["title"])
         if imdb in NOT_SUPERHERO:     # Wikidata mis-tags these; keep them out
-            row["superhero"] = ""
-        ov = (overrides.get(Path(row["path"]).parent.name)
-              or overrides.get(row.get("filename", "")) or {})
+            hero = ""
+        ov = override_for(overrides, f0["path"], f0["filename"])
         if (ov.get("franchise") or "").strip():
-            row["franchise"] = ov["franchise"].strip()
-        if row["franchise"]:
-            with_franchise += 1
-        if row["superhero"]:
-            superheroes += 1
-    write_csv(path, rows, fields)
-    print(f"{len(rows)} films, {with_franchise} with a franchise, {superheroes} superhero, "
-          f"{len(imdb_ids)} with an IMDb id\nwrote {path}")
+            franchise = ov["franchise"].strip()
+        rec["franchise"], rec["superhero"] = franchise, bool(hero)
+        with_franchise += bool(franchise)
+        superheroes += bool(hero)
+    save_library(workdir, lib)
+    print(f"{len(lib['films'])} films, {with_franchise} with a franchise, {superheroes} superhero, "
+          f"{len(imdb_ids)} with an IMDb id\nwrote {workdir / LIBRARY_FILE}")
 
 
 # --------------------------------------------------------------------------- move
@@ -1430,12 +1813,10 @@ def row_genre(r: dict) -> str:
 
 def cmd_move(args) -> None:
     workdir = workdir_of(args)
-    rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    lib = load_library(workdir)
+    rows = library_rows(lib)
     if not rows:
-        sys.exit("error: films_enriched.csv is empty - run scan/enrich first")
-    missing = [c for c in ("franchise", "superhero") if c not in rows[0]]
-    if missing:
-        sys.exit(f"error: films_enriched.csv has no {missing} column - run franchise first")
+        sys.exit("error: library.json is empty - run scan/enrich first")
     root = (Path(args.source).expanduser() if args.source
             else Path(os.path.commonpath([r["path"] for r in rows])))
     dest_root = Path(args.dest).expanduser()
@@ -1503,17 +1884,21 @@ def cmd_move(args) -> None:
               f"{len(moves) - folders} files; wrote {out})\nre-run with --apply to move")
         return
     done = 0
-    for m in moves:
-        src, dest = Path(m["src"]), Path(m["dest"])
-        if not src.exists():
-            print(f"  skip (missing): {src}", file=sys.stderr)
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(dest))
-        done += 1
-        for name in ("films.csv", "films_enriched.csv", "low_rated.csv", "low_rated_collections.csv"):
-            rewrite_paths(workdir / name, m["src"], m["dest"])
-        rewrite_purge_list(PURGE_LIST, m["src"], m["dest"])
+    try:
+        for m in moves:
+            src, dest = Path(m["src"]), Path(m["dest"])
+            if not src.exists():
+                print(f"  skip (missing): {src}", file=sys.stderr)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            done += 1
+            rewrite_library_paths(lib, m["src"], m["dest"])
+            for name in ("low_rated.csv", "low_rated_collections.csv"):
+                rewrite_paths(workdir / name, m["src"], m["dest"])
+            rewrite_purge_list(PURGE_LIST, m["src"], m["dest"])
+    finally:
+        save_library(workdir, lib)      # the library always follows what was moved
     print(f"moved {done} items into {dest_root}")
 
 
@@ -1571,7 +1956,8 @@ def cmd_purge(args) -> None:
            or Path(rel).suffix.lower() not in VIDEO_EXTS]
     if bad:
         sys.exit(f"error: {PURGE_LIST.name} has paths that are not a video under {list_root}: {bad[:3]}")
-    all_rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    lib = load_library(workdir)
+    all_rows = library_rows(lib)
     by_path = {r["path"]: r for r in all_rows}
     rows = [by_path.get(str(list_root / rel)) or {"path": str(list_root / rel)} for rel in rels]
     missing = [r["path"] for r in rows if not Path(r["path"]).is_file()]
@@ -1581,6 +1967,9 @@ def cmd_purge(args) -> None:
     overrides = load_overrides(workdir / "overrides.csv")
     kept = []
     for r in rows:
+        if r.get("decision") == "keep":
+            print(f"  skipped (kept in library.json; run report to sync): {r['path']}")
+            continue
         why = match_doubt(r)
         if why and not (overrides.get(Path(r["path"]).parent.name)
                         or overrides.get(Path(r["path"]).name)):
@@ -1615,22 +2004,26 @@ def cmd_purge(args) -> None:
         return
     audit_path = workdir / "purged.csv"
     done = 0
-    for u, r in units.items():
-        p = Path(u)
-        if not p.exists():
-            print(f"  skip (missing): {u}", file=sys.stderr)
-            continue
-        if p.is_dir():
-            shutil.rmtree(p)
-        else:
-            p.unlink()
-        done += 1
-        append_audit(audit_path, {
-            "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": u,
-            "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
-            "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
-            "genre": r.get("main_genre", "")})
-        print(f"  deleted {u}")
+    try:
+        for u, r in units.items():
+            p = Path(u)
+            if not p.exists():
+                print(f"  skip (missing): {u}", file=sys.stderr)
+                continue
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+            done += 1
+            append_audit(audit_path, {
+                "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": u,
+                "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
+                "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
+                "genre": r.get("main_genre", "")})
+            remove_library_paths(lib, u)
+            print(f"  deleted {u}")
+    finally:
+        save_library(workdir, lib)      # the library forgets exactly what was deleted
     print(f"deleted {done} items; appended to {audit_path}")
 
 
@@ -1684,9 +2077,9 @@ def junk_in(folder: Path) -> list[Path]:
 
 def cmd_tidy(args) -> None:
     workdir = workdir_of(args)
-    rows = list(csv.DictReader((workdir / "films_enriched.csv").open()))
+    rows = library_rows(load_library(workdir))
     if not rows:
-        sys.exit("error: films_enriched.csv is empty - run scan first")
+        sys.exit("error: library.json is empty - run scan first")
     root = (Path(args.source).expanduser() if args.source
             else Path(os.path.commonpath([r["path"] for r in rows])))
     # One film maps to one release folder; a file loose in the root has none.
@@ -1730,12 +2123,19 @@ def cmd_tidy(args) -> None:
 
 # ---------------------------------------------------------------------------- cli
 def main() -> None:
+    global PURGE_LIST
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--workdir", default=str(DEFAULT_WORKDIR),
-                   help=f"where CSV/cache files live (default {DEFAULT_WORKDIR})")
+                   help=f"where library.json, the caches and the CSV outputs live (default {DEFAULT_WORKDIR})")
+    p.add_argument("--purge-list", default=str(PURGE_LIST),
+                   help="the purge list report writes and purge reads (default: purge.md in this repo)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("scan", help="list video files -> films.csv")
+    mg = sub.add_parser("migrate", help="build library.json from films_enriched.csv, overrides.csv and the caches")
+    mg.add_argument("--force", action="store_true", help="rebuild even if library.json exists")
+    mg.set_defaults(func=cmd_migrate)
+
+    s = sub.add_parser("scan", help="list film folders -> library.json")
     s.add_argument("--source", help="folder to scan (e.g. /Volumes/video)")
     s.add_argument("--dest", help="destination root to exclude while scanning")
     s.add_argument("--mount", action="store_true", help="mount the SMB share instead of passing --source")
@@ -1744,7 +2144,8 @@ def main() -> None:
     s.add_argument("--subpath", help="folder inside the mounted share to scan (optional)")
     s.set_defaults(func=cmd_scan)
 
-    e = sub.add_parser("enrich", help="resolve films via OMDb, then TMDB/TVDB -> films_enriched.csv")
+    e = sub.add_parser("enrich", help="resolve films with no match via OMDb, then TMDB/TVDB -> library.json")
+    e.add_argument("--refresh", action="store_true", help="look every film up again (cache first)")
     e.add_argument("--apikey", help="OMDb key (default: $OMDB_API_KEY)")
     e.add_argument("--tmdb-key", default=os.environ.get("TMDB_API_KEY"),
                    help="TMDB key (default: $TMDB_API_KEY; TMDB is skipped when unset)")
@@ -1754,7 +2155,7 @@ def main() -> None:
     e.add_argument("--sleep", type=float, default=0.2, help="seconds between lookups")
     e.set_defaults(func=cmd_enrich)
 
-    fr = sub.add_parser("franchise", help="tag films with their Wikidata franchise/superhero -> films_enriched.csv")
+    fr = sub.add_parser("franchise", help="tag films with their Wikidata franchise/superhero -> library.json")
     fr.set_defaults(func=cmd_franchise)
 
     r = sub.add_parser("report", help="low-rated list -> purge.md (+ low_rated.csv, low_rated_collections.csv)")
@@ -1781,6 +2182,7 @@ def main() -> None:
     t.set_defaults(func=cmd_tidy)
 
     args = p.parse_args()
+    PURGE_LIST = Path(args.purge_list).expanduser()
     args.func(args)
 
 
