@@ -5,6 +5,60 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 → report → tidy → move → purge`). Runtime data lives in the dataplane at
 `~/Documents/__ai/ai_nas/`.
 
+## Run 2026-12-16: close the open issues (director run)
+
+Operator, 2026-12-16 00:14 GMT, in the relay session "NAS film library tidy
+cleanup": "what are all the outstaning issues - can you act as a relay and get
+the director mehcnaism running to close all issues?"
+
+Relayed operator answers (same session and time, quoted verbatim):
+- May the director fix the issue-11 wrong matches with `overrides.csv` rows and
+  then apply the resulting moves between genre folders without asking again?
+  "Yes, fix and move (Recommended)"
+- Build the folder-based scan and the single `library.json` record per film in
+  this run? "Build both (Recommended)"
+- Plex as the data source? "Leave open"
+- Rename every film folder to `Title (Year)`? "Leave open"
+
+Scope, in slice order: (1) robustness: issues 7, 14, 15; (2) issue 11 wrong
+matches: `type=movie` on the OMDb `t=` lookup, `purge` refuses a film whose
+match is in doubt, an `overrides.csv` row per wrong film, then the move;
+(3) the folder-based scan (closes 5 and 8); (4) one `library.json` record per
+film; (5) housekeeping: README notes (script, `purge.md`, `todo/`), and
+`setup.md` Plex library settings, recording only what can be read, otherwise an
+operator step. Out of scope, left open: Plex as data source, renames.
+Operator-only steps for the end report: issue 13 backup or recycle bin before
+the next purge (no `#recycle` folder is visible on the share), and a non-admin
+DSM user for the share. `purge --apply` is never run by an agent.
+
+Charter: (a) delete classes beyond the standing ones: none; no deletes of share
+data (moves are not deletes); needs autoMode.allow entry: no. (b) delegated
+decision areas: issue-11 fixes, limit: `overrides.csv` rows plus applying a
+move plan whose dry run lists only the films being fixed (any other move goes
+to the relay as a DECISION), needs autoMode.allow entry: no; design choices
+inside the folder-based scan and `library.json` (file format, fields,
+migration of existing CSVs and caches), limit: the pipeline keeps producing the
+same genre placement and `purge.md` for unchanged films, checked by dry runs
+planning 0 moves and the same 72-film `purge.md`, needs autoMode.allow entry:
+no. (c) kept first-hand: Plex, renames, `purge --apply`, any delete of share
+data, the backup and the DSM user, and any change to agent controls (.claude, CLAUDE.md, hooks, settings).
+
+- **Director handoff**: active director `nas-dir0` (generation 0). Relay:
+  session "NAS film library tidy cleanup", address `uds:/tmp/cc-socks/68869.sock`.
+  Landed: intake (this section). Next: slices 1-5 above, in order, one
+  background Sonnet worker per slice in its own worktree, landed by exact-SHA
+  fast-forward, reviewer PASS on the staged tree before each commit. Verify by
+  product behaviour (no test suite): scan/enrich/franchise/report dry runs,
+  `move` dry run (0 moves for unchanged films), `purge` dry run (same 72 films),
+  `tidy` dry run (0). Gotchas: the repo is public, so no user names or home
+  paths in committed files (`purge.md` writes `~/mnt/video`); the OMDb key is
+  only in an interactive zsh (`zsh -ic ...`), never printed; OMDb allows
+  1,000 lookups a day; a full scan over SMB takes about 5 minutes. Failed
+  approaches: none yet. Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
+  `README.md`, `setup.md`, `purge.md`. Authority order: the operator's latest
+  quoted words, then the decisions recorded here, then these next steps.
+  Operator interventions this run: 1 (the launch answers above, one batch).
+
 ## Current state (2026-12-15, after the re-org)
 
 - Film folders hold only video and subtitle files (issue 10; `tidy` dry run plans 0).
@@ -207,7 +261,8 @@ uses either today (all 1024 come from OMDb), so this matters only for new films.
   Plex API (`/library/sections/<id>/all?includeGuids=1`) could replace OMDb and
   TVDB, the main source of wrong matches (issue 11). Wikidata stays for the
   superhero flag; genre folders stay for the Samsung TV's DLNA browsing.
-- **Work from the release folders, not the video files** (operator,
+- **Work from the release folders, not the video files** (decided 2026-12-16:
+  "Build both (Recommended)"; to be built in this run, slice 3) (operator,
   2026-12-15: "the folder names generally are sufficient without needing to
   drill into the folder itself onto the mp4/video file"). `scan` would list film
   folders and parse title/year from the folder name, using the file name only
