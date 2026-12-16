@@ -1978,6 +1978,11 @@ def rename_target(row: dict, trusted: bool = False, folder_name: str = "") -> tu
     return name, ""
 
 
+def nfc(s: str) -> str:
+    """Unicode NFC form, so a decomposed (NFD) share name equals its composed spelling."""
+    return unicodedata.normalize("NFC", s)
+
+
 def name_present(path: Path) -> bool:
     """True when the parent folder holds an entry named exactly like `path` (case
     matters; Unicode NFC/NFD forms count as the same name).
@@ -2072,7 +2077,7 @@ def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]],
                 rec["status"], rec["reason"] = "skip-doubtful-title", doubt
             else:
                 rec["dest"] = str(unit.parent / name)
-                rec["status"] = "ok" if unit.name == name else "rename"
+                rec["status"] = "ok" if nfc(unit.name) == nfc(name) else "rename"
         plan.append(rec)
     # Collisions: two units wanting one name (case-insensitive, as the share is), or
     # a target that is already another folder on disk.
