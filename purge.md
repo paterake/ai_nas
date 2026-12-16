@@ -48,8 +48,6 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 
 ## Documentary (1)
 
-- Stakelander: The Making of Stake Land II (2017) — IMDb 4.3, RT - — `Documentary/Stake.Land.II.2016.1080p.BluRay.H264.AAC-RARBG/Stake.Land.II.2016.1080p.BluRay.H264.AAC-RARBG.mp4`
-
 ## Drama (1)
 
 - Brother's Keeper (2013) — IMDb 4.9, RT - — `Drama/Brother's Keeper (2013) [1080p]/Brothers.Keeper.2013.1080p.BluRay.x264.YIFY.mp4`
