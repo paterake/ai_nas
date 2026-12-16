@@ -1,6 +1,8 @@
 # ai_nas
 
-NAS-related work (Synology DS920+): [setup.md](setup.md) for the box, [todo/backlog.md](todo/backlog.md) for open work.
+NAS-related work (Synology DS920+): [setup.md](setup.md) for the box.
+
+Open: back up the `video` share, or turn on its recycle bin, before any `purge --apply` (`setup.md` also lists the Volume 1 file-system warning, whose fix starts with a backup).
 
 ```
 git clone https://github.com/paterake/ai_nas
@@ -25,3 +27,10 @@ uv run nas_media_cleanup.py scan
 uv run nas_media_cleanup.py lookup
 uv run nas_media_cleanup.py purge
 ```
+
+## Operator interventions by run
+
+- 2026-12-16 nas-dir1 interventions=3
+- 2026-12-16 nas-ren-dir0 interventions=5
+- 2026-12-16 nas-fix-dir0 interventions=1
+- 2026-12-16 nas-slim-dir0 interventions=0
