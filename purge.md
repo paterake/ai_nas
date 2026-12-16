@@ -36,7 +36,7 @@ Run `uv run nas_media_cleanup.py purge --source <root>` (dry run), then add `--a
 
 - [ ] 21 (2008) — IMDb 6.8, RT 37% — `Crime/21 (2008)/21_Twenty_One_the_Movie_2008.mkv`
 - [ ] Boy Wonder (2010) — IMDb 6.8, RT 57% — `Crime/Boy Wonder (2010)/Boy.Wonder.2010.1080p.BluRay.H264.AAC-RARBG.mp4`
-- [ ] Echelon Conspiracy (2009) — IMDb 5.7, RT 0% — `Crime/Echelon.Conspiracys.2009.1080p.BluRay.H264.AAC-RARBG/Echelon.Conspiracys.2009.1080p.BluRay.H264.AAC-RARBG.mp4`
+- [ ] Echelon Conspiracy (2009) — IMDb 5.7, RT 0% — `Crime/Echelon Conspiracy (2009)/Echelon.Conspiracys.2009.1080p.BluRay.H264.AAC-RARBG.mp4`
 - [ ] Flu (2013) — IMDb 6.6, RT 33% — `Crime/Flu (2013)/Flu.2013.1080p.BluRay.x264.AAC5.1-[YTS.MX].mp4`
 - [ ] Hitman's Wife's Bodyguard (2021) — IMDb 6.1, RT 25% — `Crime/Hitman's Wife's Bodyguard (2021)/The.Hitmans.Wifes.Bodyguard.2021.1080p.WEBRip.x264.AAC5.1-[YTS.MX].mp4`
 - [ ] Let's Be Cops (2014) — IMDb 6.4, RT 18% — `Crime/Let's Be Cops (2014)/Lets.Be.Cops.2014.1080p.BluRay.x264.YIFY.mp4`

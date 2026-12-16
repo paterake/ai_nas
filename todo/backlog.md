@@ -60,14 +60,28 @@ the data rather than in a looser guard. A folder name with a part number
 
 - **Director handoff**: active director `nas-fix-dir0` (generation 0). Relay:
   session "Film folder renaming to Title (Year)", address
-  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake. Next, in
-  order: code slice (guard trusts override rows, part suffix) by one Sonnet
-  worker in its own worktree; overrides rows and `enrich` by the director;
-  `move` dry run and `--apply`; `rename` undo proof on a copy, dry run and
-  `--apply`; dedupe of To Live and Die in L.A. (needs the operator's line in
-  the director's session); issue 16 and README. Failed approaches: none yet.
-  Depends on: `nas_media_cleanup.py`, `README.md`, this file. Operator
-  interventions this run: 0.
+  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake
+  (fcf2c56); `rename` and `dedupe` trust a folder whose `overrides.csv` row
+  sets the match, part suffix (8568d0a); Unicode-normalised "already
+  correct" test in `rename` (ac95baf). Done on the data: 28 proposed rows
+  plus 23 confirming rows added to `overrides.csv` (8 of the 31 correct
+  skips already had a row; Clone Wars kept its franchise and got the id);
+  `enrich` and `franchise` run, every override id matches its record. The
+  old wrong match had joined Breaking Dawn Part 1 with The Twilight Saga 1
+  in one record; the director split it out (own record, confirming row,
+  `library.json.bak-before-twilight-split`). Done on the share: `move
+  --apply` moved 24 films (the 25th, Assassins Creed, is gone from the
+  share); undo proven on a local mirror (55 renames and undo: tree,
+  `library.json` and `purge.md` identical); `rename --apply` renamed 55,
+  then Hansel undone from a one-row log (`renames_hansel_undo2.csv`), so 54
+  stay renamed. After: `move` 1 (stale Assassins Creed record), `tidy` 0,
+  `purge` 60, 15 keep ticks kept, `rename` plans only Hansel. Next: the
+  To Live and Die in L.A. 720p delete, waiting on the operator's line in
+  the director's session (DECISION sent); then `rename --apply` for the
+  kept 1080p copy; end of run. Failed approaches: none. Depends on:
+  `nas_media_cleanup.py`, `README.md`, this file. Operator interventions
+  this run: 0 so far; 1 pending (the dedupe line in the director's session,
+  as the Charter planned).
 
 ## Run 2026-12-16: rename film folders to `Title (Year)` (director run)
 
@@ -568,16 +582,21 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
 
 ### 16. After the rename run (open, 2026-12-16)
 
-- 50 films keep their old folder names because their match looks wrong
-  (`skip-doubtful-title` in `rename_report.csv`, e.g. Assassins Creed
-  matched to "Assassins Creed Sri Lanka", 300 to "Roberto Carlos",
-  Snowpiercer to a talk show), plus Hansel and Gretel Witch Hunters (matched
-  to the 2013 "Hansel and Gretel"). Fix each with an `overrides.csv` row and
-  `enrich`, then `rename` again.
-- Duplicates still listed by `dedupe`: John Wick 3, The Running Man, To Live
-  and Die in LA (matched to a Wang Chung video), Thunderbolts v1/v2, The
-  Twilight Saga 1 (likely a wrong match), San Andreas (both copies removed by
-  the operator).
+- Resolved by the fix run above: the doubtful and unmatched skips got
+  `overrides.csv` rows (28 corrected, 31 confirming or already present) and
+  were looked up again; 24 whose genre changed were moved and 54 renamed.
+  Of the other 5 with a row: the two To Live and Die in L.A. copies wait on
+  the dedupe (see the fix run); John Wick 3 is a collision (a second copy is
+  already named for the film); Dune Part 3 and Assassins Creed are no longer
+  at their recorded paths. Still skipped: Hansel and Gretel Witch Hunters
+  (operator: "skip Hansel"; still matched to the 2013 "Hansel and Gretel"),
+  The Flash and Freedom Fighters The Ray (TV), `Drama/sample`.
+- Years come from OMDb, which for some films gives a later release year than
+  IMDb (300 named `300 (2007)`, 127 Hours 2011, Gandhi 1983, 12 Monkeys
+  1996). The 900 folders of the first rename used the same source.
+- Duplicates still listed by `dedupe`: John Wick 3, The Running Man,
+  Thunderbolts v1/v2 (no readable resolution), San Andreas (both copies
+  removed by the operator). To Live and Die in L.A.: see the fix run.
 - Stale records: the films the operator removed by hand (Willow, Lucy, Nope,
   Project Power, Real Steel, San Andreas), `Action/Assassins.Creed.2016...`
   (gone from the share; not renamed or deleted by the run) and
