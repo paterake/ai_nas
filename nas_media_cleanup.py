@@ -24,6 +24,8 @@ record per film, library.json in the workdir, keyed on the IMDb id:
   move      move films into <dest>/<Genre>/<folder> (a franchise shared by
             several films nests under its genre; superhero films land in
             <dest>/Superhero/); dry-run unless --apply                -> moves.csv
+  dedupe    delete the lower-resolution copy of a film held in two or more
+            folders (dry-run unless --apply); doubtful films are only listed -> dedupe_report.csv
   rename    rename each film's release folder to "Title (Year)" (from its
             record, never the old name); dry-run unless --apply; --undo LOG
             reverses a run                                           -> renames.csv
@@ -1920,7 +1922,7 @@ RENAME_REPORT = "rename_report.csv"
 RENAME_REPORT_FIELDS = ["status", "reason", "src", "dest", "title", "year", "imdb_id"]
 BAD_FOLDER_CHARS = re.compile(r'[\\*?"<>|:/\x00-\x1f]')
 # Audit history stays as written; the rename's own files are not path records.
-RENAME_KEEP_CSVS = {"purged.csv", RENAME_LOG, RENAME_REPORT}
+RENAME_KEEP_CSVS = {"purged.csv", "dedupe_report.csv", RENAME_LOG, RENAME_REPORT}
 
 
 def fs_clean(name: str) -> str:
@@ -1966,6 +1968,37 @@ def name_present(path: Path) -> bool:
         return False
 
 
+def title_words(text: str) -> set[str]:
+    """Lower-case, accent-free word set of a title (punctuation splits words)."""
+    flat = unicodedata.normalize("NFKD", text)
+    flat = "".join(c for c in flat if not unicodedata.combining(c)).lower()
+    return set(re.findall(r"[a-z0-9]+", flat))
+
+
+def title_fits(folder_name: str, title: str) -> bool:
+    """True when the title parsed from a folder name has the same words as `title`.
+
+    Both directions: an extra word on either side is no fit. An empty parsed
+    title is no fit."""
+    words = title_words(parse_name(folder_name)[0])
+    return bool(words) and words == title_words(title)
+
+
+def title_doubt(row: dict, folder_name: str) -> str:
+    """Why a matched title looks wrong for its own folder name, else ''.
+
+    Fires when the matched title does not fit the title parsed from the folder
+    name AND the folder has no year or its year is more than 1 off the record's."""
+    title = (row.get("matched_title") or "").strip()
+    if not title or title_fits(folder_name, title):
+        return ""
+    got = re.match(r"\d{4}", row.get("matched_year") or "")
+    year = parse_name(folder_name)[1]
+    if year and got and abs(int(year) - int(got.group())) <= 1:
+        return ""
+    return f"{folder_name} -> {title}"
+
+
 def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]]) -> list[dict]:
     """One plan row per film unit: status rename | ok | repair | skip-*.
 
@@ -1992,6 +2025,8 @@ def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]]) -> 
             name, why = rename_target(r)
             if name is None:
                 rec["status"] = why
+            elif doubt := title_doubt(r, unit.name):
+                rec["status"], rec["reason"] = "skip-doubtful-title", doubt
             else:
                 rec["dest"] = str(unit.parent / name)
                 rec["status"] = "ok" if unit.name == name else "rename"
@@ -2235,6 +2270,27 @@ def match_doubt(row: dict) -> str:
     return ""
 
 
+def delete_unit(u: str, r: dict, lib: dict, workdir: Path) -> bool:
+    """Delete one film unit (folder or file), audit it in purged.csv and drop its
+    paths from the library. False when it is already gone."""
+    p = Path(u)
+    if not p.exists():
+        print(f"  skip (missing): {u}", file=sys.stderr)
+        return False
+    if p.is_dir():
+        shutil.rmtree(p)
+    else:
+        p.unlink()
+    append_audit(workdir / "purged.csv", {
+        "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": u,
+        "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
+        "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
+        "genre": r.get("main_genre", "")})
+    remove_library_paths(lib, u)
+    print(f"  deleted {u}")
+    return True
+
+
 def cmd_purge(args) -> None:
     workdir = workdir_of(args)
     if not args.source:
@@ -2299,29 +2355,179 @@ def cmd_purge(args) -> None:
             print(f"  ... and {len(units) - 20} more")
         print("re-run with --apply to delete")
         return
-    audit_path = workdir / "purged.csv"
     done = 0
     try:
         for u, r in units.items():
-            p = Path(u)
-            if not p.exists():
-                print(f"  skip (missing): {u}", file=sys.stderr)
-                continue
-            if p.is_dir():
-                shutil.rmtree(p)
-            else:
-                p.unlink()
-            done += 1
-            append_audit(audit_path, {
-                "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "path": u,
-                "title": r.get("matched_title", ""), "year": r.get("matched_year", ""),
-                "imdb_rating": r.get("imdb_rating", ""), "rt_rating": r.get("rt_rating", ""),
-                "genre": r.get("main_genre", "")})
-            remove_library_paths(lib, u)
-            print(f"  deleted {u}")
+            if delete_unit(u, r, lib, workdir):
+                done += 1
     finally:
         save_library(workdir, lib)      # the library forgets exactly what was deleted
-    print(f"deleted {done} items; appended to {audit_path}")
+    print(f"deleted {done} items; appended to {workdir / 'purged.csv'}")
+
+
+# ------------------------------------------------------------------------- dedupe
+
+DEDUPE_REPORT = "dedupe_report.csv"
+DEDUPE_FIELDS = ["imdb_id", "title", "year", "action", "path", "resolution", "size_bytes", "reason"]
+RES_TOKENS = [(2160, re.compile(r"(?<![a-z0-9])(?:2160p|4k|uhd)(?![a-z0-9])", re.I)),
+              (1080, re.compile(r"(?<![a-z0-9])1080[pi](?![a-z0-9])", re.I)),
+              (720, re.compile(r"(?<![a-z0-9])720p(?![a-z0-9])", re.I)),
+              (480, re.compile(r"(?<![a-z0-9])(?:576p|480p|dvd|sd)(?![a-z0-9])", re.I))]
+PART_OF_RELEASE = re.compile(
+    r"(?<![a-z0-9])(?:part|pt)[ ._-]?\d+|(?<![a-z0-9])(?:disc|disk|cd)[ ._-]?\d+|"
+    r"episode|(?<![a-z0-9])s\d{1,2}[ ._-]?e\d{1,3}(?![a-z0-9])", re.I)
+
+
+def name_resolution(*names: str) -> int:
+    """Highest of the resolutions named in these names (2160, 1080, 720, 480), else 0."""
+    return max((res for n in names for res, rx in RES_TOKENS if rx.search(n)), default=0)
+
+
+def unit_title_name(unit: Path) -> str:
+    """The name a copy's film title is read from: the folder name, or a loose file's stem."""
+    return unit.stem if unit.suffix.lower() in VIDEO_EXTS and not unit.is_dir() else unit.name
+
+
+def remove_purge_list_paths(path: Path, gone: str) -> int:
+    """Drop the purge.md lines whose backticked path is the deleted item or inside it."""
+    if not path.exists():
+        return 0
+    root, items = parse_purge_list(path)
+    if root is None:
+        return 0
+    try:
+        rel = str(Path(gone).relative_to(root))
+    except ValueError:
+        return 0
+    drop = {i["text"] for i in items
+            if i["rel"].rstrip("/") == rel or i["rel"].startswith(rel + "/")}
+    lines = path.read_text().splitlines(keepends=True)
+    kept = []
+    for l in lines:
+        m = PURGE_ITEM.match(l.rstrip("\r\n"))
+        if not (m and m.group(2) in drop):
+            kept.append(l)
+    if len(kept) != len(lines):
+        path.write_text("".join(kept))
+    return len(lines) - len(kept)
+
+
+def dedupe_plan(lib: dict, root: Path) -> list[dict]:
+    """One report row per copy of each duplicated film, action keep | delete | list.
+
+    A duplicate is one IMDb id whose files sit in two or more units. A film is only
+    listed (nothing deleted) when anything about it is in doubt; see cmd_dedupe."""
+    rows = library_rows(lib)
+    by_folder, nested = index_rows(rows)
+    out = []
+    for key, rec in lib["films"].items():
+        imdb = (rec.get("imdb_id") or "").strip()
+        if not imdb:
+            continue
+        units: dict[Path, list[str]] = {}
+        for f in rec["files"]:
+            units.setdefault(unit_of(Path(f["path"]), root, by_folder, nested), []).append(f["path"])
+        if len(units) < 2:
+            continue
+        title, year = rec.get("title", ""), rec.get("year", "")
+        known = {f["path"] for f in rec["files"]}
+        copies = []
+        for unit, paths in sorted(units.items()):
+            size, bad = 0, ""
+            for p in paths:
+                try:
+                    size += os.stat(p).st_size
+                except OSError:
+                    bad = "a file of a copy cannot be read"
+            names = [unit.name] + [Path(p).name for p in paths]
+            copies.append({"unit": unit, "size": size, "bad": bad,
+                           "res": name_resolution(*names), "names": names})
+        why = []
+        if (rec.get("type") or "").lower() == "series" or rec.get("status") == "tv"                 or any(is_tv(c["unit"]) for c in copies):
+            why.append("TV")
+        if any(root.resolve() not in c["unit"].resolve().parents for c in copies):
+            why.append("a copy is outside --source")
+        why += sorted({c["bad"] for c in copies if c["bad"]})
+        if not title or any(not title_fits(unit_title_name(c["unit"]), title) for c in copies):
+            why.append("a copy's folder title does not fit the record title")
+        yrs = [int(y) for c in copies if (y := parse_name(unit_title_name(c["unit"]))[1])]
+        if yrs and max(yrs) - min(yrs) > 1:
+            why.append("copies' folder years differ by more than 1")
+        if any(PART_OF_RELEASE.search(n) for c in copies for n in c["names"]):
+            why.append("a copy looks like part of a release")
+        if any(not c["res"] for c in copies):
+            why.append("a copy has no readable resolution")
+        if not why:
+            for c in copies:
+                if c["unit"].is_dir() and any(
+                        f.is_file() and f.suffix.lower() in VIDEO_EXTS and str(f) not in known
+                        for f in c["unit"].rglob("*")):
+                    why.append("a copy folder holds another video file not in the record")
+                    break
+        copies.sort(key=lambda c: (-c["res"], -c["size"], str(c["unit"])))
+        for i, c in enumerate(copies):
+            if why:
+                action, reason = "list", "; ".join(why)
+            elif i == 0:
+                action = "keep"
+                reason = ("highest resolution" if copies[1]["res"] < c["res"]
+                          else "same resolution, larger size" if copies[1]["size"] < c["size"]
+                          else "same resolution and size, first path")
+            else:
+                action = "delete"
+                reason = ("lower resolution than the kept copy" if c["res"] < copies[0]["res"]
+                          else "same resolution, smaller size" if c["size"] < copies[0]["size"]
+                          else "same resolution and size, later path")
+            out.append({"imdb_id": imdb, "title": title, "year": year, "action": action,
+                        "path": str(c["unit"]), "resolution": f"{c['res']}p" if c["res"] else "",
+                        "size_bytes": c["size"], "reason": reason, "_key": key})
+    return out
+
+
+def cmd_dedupe(args) -> None:
+    """Delete the lower copy of a film held in two or more units (folders or files).
+
+    Dry run unless --apply. Highest resolution (from the names) is kept; at equal
+    resolution the larger total file size, then the first path. A film is listed
+    and nothing deleted when its copies may not be one film or one release: a
+    folder title that does not fit the record, years more than 1 apart, a part of a
+    release, no readable resolution, TV, a copy outside --source, an unreadable
+    file, or a copy folder holding another video. Writes dedupe_report.csv."""
+    workdir = workdir_of(args)
+    lib = load_library(workdir)
+    root = Path(args.source).expanduser()
+    plan = dedupe_plan(lib, root)
+    write_csv(workdir / DEDUPE_REPORT, [{k: v for k, v in p.items() if k != "_key"} for p in plan],
+              DEDUPE_FIELDS)
+    films: dict[str, list[dict]] = {}
+    for p in plan:
+        films.setdefault(p["imdb_id"], []).append(p)
+    for imdb, copies in films.items():
+        print(f"{copies[0]['title']} ({copies[0]['year']}) {imdb}")
+        for p in copies:
+            print(f"  {p['action']:6} {p['resolution'] or '?':6} {p['size_bytes']:>12}  {p['path']}"
+                  + (f"  [{p['reason']}]" if p["action"] == "list" else ""))
+    dels = [p for p in plan if p["action"] == "delete"]
+    print(f"duplicate films: {len(films)}   delete: {len(dels)}   "
+          f"listed, not deleted: {sum(1 for c in films.values() if c[0]['action'] == 'list')}")
+    print(f"wrote {workdir / DEDUPE_REPORT}")
+    if not args.apply:
+        print("dry run; re-run with --apply to delete")
+        return
+    rows_by_key = {r["key"]: r for r in library_rows(lib)}
+    done = 0
+    try:
+        for p in dels:
+            keep = next(c for c in films[p["imdb_id"]] if c["action"] == "keep")
+            if delete_unit(p["path"], rows_by_key.get(p["_key"], {}), lib, workdir):
+                done += 1
+                remove_purge_list_paths(PURGE_LIST, p["path"])
+                if Path(p["path"]).name != Path(keep["path"]).name:
+                    rewrite_overrides(workdir / "overrides.csv", lib,
+                                      Path(p["path"]).name, Path(keep["path"]).name)
+    finally:
+        save_library(workdir, lib)
+    print(f"deleted {done} items; appended to {workdir / 'purged.csv'}")
 
 
 # --------------------------------------------------------------------------- tidy
@@ -2478,6 +2684,11 @@ def main() -> None:
     pg.add_argument("--source", required=True, help="scan root (to tell loose files from per-film folders)")
     pg.add_argument("--apply", action="store_true", help="actually delete (default is a dry run)")
     pg.set_defaults(func=cmd_purge)
+
+    dd = sub.add_parser("dedupe", help="delete the lower copy of a film held in two or more folders")
+    dd.add_argument("--source", required=True, help="scan root (to tell loose files from per-film folders)")
+    dd.add_argument("--apply", action="store_true", help="actually delete (default is a dry run)")
+    dd.set_defaults(func=cmd_dedupe)
 
     t = sub.add_parser("tidy", help="strip release junk from film folders (keeps the film and its subtitles)")
     t.add_argument("--source", help="scan root (to tell loose files from per-film folders)")
