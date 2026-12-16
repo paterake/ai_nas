@@ -5,6 +5,70 @@ Continuity notes for the `video` share cleanup. Script: `nas_media_cleanup.py`
 → report → tidy → move → purge`). Runtime data lives in the dataplane at
 `~/Documents/__ai/ai_nas/`.
 
+## Run 2026-12-16: fix the wrong matches and rename the skipped films (director run)
+
+Operator, 2026-12-16, in the relay session "Film folder renaming to Title
+(Year)", verbatim: "cant you simply review on imdb", then "yes go ahead and
+build the list", then at 21:23 GMT, after the relay proposed a run to add the
+reviewed rows to `overrides.csv` and look the films up again, make `rename`
+trust any folder with an `overrides.csv` row, move the misfiled films back to
+their right genre, rename them, and remove the 720p copy of To Live and Die
+in L.A.: "yes launch the director run".
+
+Input: the relay reviewed the 62 doubtful or unmatched skips of issue 16
+against OMDb by IMDb id and wrote `overrides_proposed.csv` in the workdir: 28
+rows (release folder name and the right `imdb_id`) for folders matched to the
+wrong film. 31 other skips were matched correctly but skipped by the title
+guard, which ignores `overrides.csv`. Left alone: The Flash and Freedom
+Fighters The Ray (TV series) and `Drama/sample` (a preview clip of Race 2).
+
+Scope: (1) append the 28 rows to `overrides.csv`, run `enrich`, check each
+film carries the new IMDb id; (2) code: the rename guards (`title_doubt`, and
+`match_doubt` inside `rename`) trust a folder whose `overrides.csv` row sets
+the match; miniseries parts (Part1, Part2...) do not collide into one name;
+(3) `move` dry run, then `--apply` for the films whose genre changed through
+these fixes only; (4) `rename` dry run, then `--apply`, same safeguards as the
+last run; (5) delete the 720p copy of To Live and Die in L.A. under the
+operator's duplicate rule; (6) issue 16 and README updated.
+
+Duplicate rule, operator, relay session, 2026-12-16 about 19:35 GMT,
+verbatim: "if dups are found - just delete one of them - this is perfectly
+fine - and where dups exist at different resoltions take the higher res and
+drop the lower res.  most are 720 or 1080 anyway.  and if the dups are of the
+same res - then just drop any one of them - this is approved".
+
+Charter: (a) delete classes beyond the standing ones: the lower-resolution
+copy of a duplicated film, per the operator rule above; no other deletes of
+share data; needs autoMode.allow entry: yes (none was added, so it runs only
+on a line the operator types in the director's session). (b) delegated:
+`move --apply` and `rename --apply` on the share for the films these fixes
+touch, limit: dry runs list only those films, no collisions, share lists
+reliably, rename undo proven on a copy, afterwards `tidy` dry run 0, `purge`
+dry run 60 (or explain any change) with the operator's 15 keep ticks kept;
+design of the guard change and any confirming override rows; needs
+autoMode.allow entry: no. (c) kept first-hand: any other delete (including
+`Drama/sample`), `purge --apply` (never run it), Plex, backup and DSM user
+(issue 13), any change to agent controls (.claude, CLAUDE.md, hooks,
+settings).
+
+Design (director, Charter b): a folder is trusted by `rename` when its
+`overrides.csv` row sets the match (`title`, `year` or `imdb_id`); a row that
+sets only `franchise` does not count. The 31 correctly matched skips get a
+confirming row with their current `imdb_id`, so the decision is recorded in
+the data rather than in a looser guard. A folder name with a part number
+(`Part1`, `Part.01`, `Pt 2`) gets ` - Part N` after `Title (Year)`.
+
+- **Director handoff**: active director `nas-fix-dir0` (generation 0). Relay:
+  session "Film folder renaming to Title (Year)", address
+  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake. Next, in
+  order: code slice (guard trusts override rows, part suffix) by one Sonnet
+  worker in its own worktree; overrides rows and `enrich` by the director;
+  `move` dry run and `--apply`; `rename` undo proof on a copy, dry run and
+  `--apply`; dedupe of To Live and Die in L.A. (needs the operator's line in
+  the director's session); issue 16 and README. Failed approaches: none yet.
+  Depends on: `nas_media_cleanup.py`, `README.md`, this file. Operator
+  interventions this run: 0.
+
 ## Run 2026-12-16: rename film folders to `Title (Year)` (director run)
 
 Operator, 2026-12-16, in the relay session "Film folder renaming to Title
