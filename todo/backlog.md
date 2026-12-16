@@ -70,69 +70,31 @@ listed instead. Keep ticks are per film (IMDb id), so the survivor keeps them.
 The director reads the whole dry-run list before any `--apply`. The surviving
 copy is then renamed as before.
 
-- **Director handoff**: active director `nas-ren-dir0` (generation 0). Relay:
-  session "Film folder renaming to Title (Year)", address
-  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: intake (9dc9e81);
-  slice 1, the `rename` command (f360677: dry run, `--apply`, `renames.csv`
-  log, `--undo`, paths follow in `library.json`, workdir CSVs, `purge.md` and
-  the `overrides.csv` name cell; README); handoff updates (f8e9588, this);
-  slice 2, `dedupe` and a title-against-folder guard in `rename` (9812937);
-  slice 3, the guard without its year clause, apostrophes ignored (723a851);
-  slice 4, the guard one-directional: only a matched title with a word the
-  folder lacks is doubtful (9a161b3). Director re-check after each landing:
-  `move` 0, `tidy` 0, `purge` 60. Mirror proofs (local mirror of all 1024
-  files): rename `--apply` then a second dry run planning 0, and `--undo
-  --apply` restoring the tree, `library.json`, `overrides.csv` and `purge.md`
-  byte for byte (slices 1-4; four other workdir CSVs come back with CRLF line
-  ends, an existing `write_csv` habit, contents equal). On the share
-  (2026-12-16 about 21:15): two full listings finished (2.5 min, exit 0);
-  `dedupe` dry run: 9 duplicate films, 3 to delete (the lower copies of Me
-  and Earl and the Dying Girl, Interstellar, Race 2), 6 listed; `rename` dry
-  run: 898 to rename, 44 already correct, skipped 3 characters, 7
-  collisions (all duplicate copies), 9 doubtful match, 50 doubtful title,
-  5 missing, 3 no match, 2 multi-film folders. Read by the director: the 50
-  doubtful titles are mostly real wrong matches (Assassins Creed to "Sri
-  Lanka", 300 to "Roberto Carlos", Snowpiercer to a talk show); of the 60
-  films slice 4 unskipped, one is a wrong match still planned: `Hansel and
-  Gretel Witch Hunters (2013)` to "Hansel and Gretel (2013)". Not done by
-  this run: Willow, Lucy, Nope, Project Power, Real Steel and both San
-  Andreas copies are gone from the share (in `library.json`, not in
-  `purge.md` or `purged.csv`; every command this run sent to the share was a
-  dry run).
-  Waiting on a DECISION sent to the relay (2026-12-16 about 21:20): (1) the
-  operator types "run dedupe --apply on the share" in this session
-  (`claude attach d09dd147`), since a relayed message does not clear the
-  auto-mode classifier for share deletes; (2) rename `--apply` with
-  collisions present: "rename yes", "rename yes, skip Hansel" (the director
-  renames, then undoes that one row from a one-row copy of `renames.csv`) or
-  "no"; (3) whether the operator removed the six missing films. Next, in
-  order, on the answers: dedupe `--apply`, `report` (purge.md counts), rename
-  dry run then `--apply`, `move`/`tidy`/`purge` dry runs (0, 0, 60 or the
-  change explained), close the decision under Decisions for the operator,
-  end of run with an END REPORT (counts renamed and skipped, the log path
-  `~/Documents/__ai/ai_nas/renames.csv`, the skipped list for `overrides.csv`
-  fixes, issue 13). One background Sonnet worker per slice in its own
-  worktree (each brief tells it to call EnterWorktree with a name first;
-  briefs say "commit with no -a and no paths"), landed by exact-SHA
-  fast-forward after reviewer PASS on the staged tree. No slice commits a
-  regenerated `purge.md`; only the director changes it. Gotchas: as in the
-  previous run's handoff below (public repo, OMDb key only in `zsh -ic`,
-  share listing hangs, now listing again); global options `--workdir` and
-  `--purge-list` go before the subcommand; workers ran short of shell calls
-  (slice 2 stopped at 121), so briefs ask for lean proofs. Leftover
-  worktrees: `nas-ren-s2` (holds the unproven revision that slice 3
-  re-applied; `claude rm` keeps it for its uncommitted changes), and
-  `nas-ren-s3`, `nas-ren-s4` (locked by their stopped sessions), to remove at
-  teardown; `nas-dir1-docs` (locked) is from the previous run and left
-  alone. Failed approaches: the two-way guard with a year clause (let
-  same-year wrong matches through); the two-way guard without it (skipped 70
-  right matches whose folders carry extra words such as "James Bond" or
-  "EXTENDED"). Depends on: `nas_media_cleanup.py`, `todo/backlog.md`,
-  `README.md`, `purge.md`. Authority order: the operator's latest quoted
-  words, then the decisions recorded here, then these next steps. Operator
-  interventions this run: 2 (the `--apply` pre-approval above; the
-  duplicate-delete Charter change); the DECISION above adds one when
-  answered. Charter: as quoted above, with the Charter change.
+- **Run ended 2026-12-16** by `nas-ren-dir0` (generation 0, no successor).
+  Landed: intake (9dc9e81); `rename` (f360677); handoff (f8e9588);
+  `dedupe` and the title guard (9812937); the guard without its year clause
+  (723a851); the guard one-directional (9a161b3); handoff (611847f); this
+  end record with `purge.md`. Operator answers to the DECISION (2026-12-16,
+  verbatim): typed first-hand in the director's session, "run dedupe
+  --apply on the share"; relayed from the relay session, "on point 3 - I
+  removed manually the noted missing films" and "rename yes, skip Hansel".
+  Done on the share: `dedupe --apply` deleted the 3 lower copies (Me and
+  Earl and the Dying Girl 720p, Race 2 smaller 720p, Interstellar 720p; rows
+  in `purged.csv`); `rename --apply` renamed 901 folders, then the Hansel
+  and Gretel Witch Hunters row was undone from a one-row copy of the log, so
+  900 stay renamed. Log: `~/Documents/__ai/ai_nas/renames.csv` (`rename
+  --undo` reverses it). Skipped and listed in `rename_report.csv`: 50
+  doubtful titles, 9 doubtful matches, 3 collisions (San Andreas, The
+  Running Man x2), 3 characters, 3 no match, 5 missing, 2 multi-film
+  folders, plus Hansel (now planned again by a dry run until its match is
+  fixed). After: `move` 0, `tidy` 0, `purge` 60, the operator's 15 keep
+  ticks kept (`purge.md` changed only in its paths). One record fixed by the
+  director: the renamed `Pokémon - Detective Pikachu (2019)` folder is
+  stored on the share in decomposed Unicode, so its composed path in
+  `library.json` did not resolve; the path was set to the on-disk form
+  (backup `library.json.bak-before-nfd-fix` in the workdir). Open items
+  are issue 16. Teardown: worker sessions stopped; leftover worktrees listed
+  in issue 16.
 
 ## Run 2026-12-16: close the open issues (director run)
 
@@ -273,6 +235,7 @@ data, the backup and the DSM user, and any change to agent controls (.claude, CL
 
 Operator interventions by run:
 - 2026-12-16 nas-dir1 interventions=3
+- 2026-12-16 nas-ren-dir0 interventions=5
 
 ## Current state (2026-12-15, after the re-org)
 
@@ -539,6 +502,31 @@ uses either today (all 1024 come from OMDb), so this matters only for new films.
 
 Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year agreement), raise instead of caching on an HTTP error, bad key or error payload, and an empty TVDB token is a login error, not a not-found.
 
+### 16. After the rename run (open, 2026-12-16)
+
+- 50 films keep their old folder names because their match looks wrong
+  (`skip-doubtful-title` in `rename_report.csv`, e.g. Assassins Creed
+  matched to "Assassins Creed Sri Lanka", 300 to "Roberto Carlos",
+  Snowpiercer to a talk show), plus Hansel and Gretel Witch Hunters (matched
+  to the 2013 "Hansel and Gretel"). Fix each with an `overrides.csv` row and
+  `enrich`, then `rename` again.
+- Duplicates still listed by `dedupe`: John Wick 3, The Running Man, To Live
+  and Die in LA (matched to a Wang Chung video), Thunderbolts v1/v2, The
+  Twilight Saga 1 (likely a wrong match), San Andreas (both copies removed by
+  the operator).
+- Stale records: the films the operator removed by hand (Willow, Lucy, Nope,
+  Project Power, Real Steel, San Andreas), `Action/Assassins.Creed.2016...`
+  (gone from the share; not renamed or deleted by the run) and
+  `Sci-Fi/Dune.2000.Part3...` (on the share under `Sci-Fi/Dune/`). A full
+  `scan`, now that the share lists, re-paths or drops them.
+- `rename` builds names in composed Unicode; the share stored one renamed
+  folder decomposed and its composed path did not resolve over SMB (fixed by
+  hand for Pokémon). `rename` should record the name as the share lists it.
+- `write_csv` rewrites LF CSVs with CRLF line ends (contents unchanged).
+- Leftover worktrees: `nas-ren-s2` (an uncommitted revision already landed
+  as 723a851), `nas-ren-s3`, `nas-ren-s4` (locked by stopped sessions);
+  remove with `claude rm` or `git worktree remove`.
+
 ## Decisions for the operator (open)
 
 - **Plex as the data source?** Plex has already matched every film (IMDb/TMDB
@@ -579,6 +567,11 @@ Resolved 2026-12-16: both lookups rank hits like the OMDb search (title and year
   diff (folder parse against stored titles). The folder-name parse has only
   been run on a small synthetic tree.
 - **Rename folders to `Title (Year)`?** Better Plex matching, readable folders.
+  **Decided and done 2026-12-16** (text above kept): the operator started the
+  rename run, and 900 release folders on the share were renamed by `rename
+  --apply` (run "Run 2026-12-16: rename film folders to `Title (Year)`").
+  Films with no confident match stay under their old names, listed in
+  `rename_report.csv` (issue 16).
 
 ## Target design: one local record per film (built 2026-12-16)
 
