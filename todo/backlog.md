@@ -69,8 +69,6 @@ before that fix is in the archive folder (`films.csv.before-id-fix`).
 - **Back up before any `purge --apply`.** `setup.md` lists the Volume 1 ext4
   corruption as open, with "back up the data" as step 1. Also open: purge to a
   holding folder instead of deleting, or confirm the share's `#recycle` bin is on.
-- **DSM account**: use a non-admin DSM user with read/write on `video` only;
-  record the Plex library settings in `setup.md` (operator steps).
 
 ## Operator interventions by run
 
