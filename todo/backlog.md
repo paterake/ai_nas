@@ -319,11 +319,15 @@ Resolved 2026-12-16:
   Cached title lookups made before `type=movie` stay in `omdb_cache.json`; the
   `purge` check covers only a non-movie type or a year more than 1 off, not
   every wrong match.
-- Still open: Stake Land II (2016, folder under `Documentary/`) is matched to
-  its making-of (Stakelander: The Making of Stake Land II, 2017, IMDb 4.3). The
-  type is `movie` and the year is 1 off, so the doubt check does not catch it;
-  it sits in `Documentary/` and is on `purge.md`. It needs an `overrides.csv`
-  row with the film's own IMDb id and a move; review it before the next purge.
+- Resolved: Stake Land II (2016, folder under `Documentary/`) was matched to
+  its making-of (Stakelander: The Making of Stake Land II, 2017, IMDb 4.3); the
+  type was `movie` and the year 1 off, so the doubt check did not catch it. An
+  `overrides.csv` row now pins the film's own record (The Stakelander, tt5843670,
+  which OMDb dates 2017; the row says 2016 to match the folder), `enrich` picked
+  it up as Horror, and `move --apply` moved the folder from `Documentary/` to
+  `Horror/`; a fresh `move` dry run plans 0. The report no longer lists it as
+  low-rated. Its `purge.md` line is still there, with the path
+  rewritten by the move; it names the making-of and should be reviewed.
 
 ### 12. `purged.csv` is overwritten on every run (resolved, 2026-12-15)
 The record of the first round's 212 deletions is gone (one row survives).
