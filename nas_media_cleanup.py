@@ -416,6 +416,12 @@ def override_for(overrides: dict, path: str, filename: str) -> dict:
     return overrides.get(Path(path).parent.name) or overrides.get(filename) or {}
 
 
+def override_sets_match(overrides: dict, paths: list[str], unit_name: str) -> bool:
+    """True when an overrides.csv row for the release folder or a file sets title, year or imdb_id."""
+    return bool(any(override_match(override_for(overrides, p, Path(p).name)) for p in paths)
+                or override_match(overrides.get(unit_name) or {}))
+
+
 def migrate_csv(workdir: Path) -> dict:
     """Build the library from films_enriched.csv, overrides.csv and the caches.
     No online lookups: genres of the other sources and Metacritic come from the
@@ -1938,8 +1944,20 @@ def fs_clean(name: str) -> str:
     return re.sub(r"\s+", " ", name).strip().rstrip(". ")
 
 
-def rename_target(row: dict) -> tuple[str | None, str]:
-    """(new folder name, "") for a confident movie match, else (None, reason)."""
+_PART_RE = re.compile(r"(?i)\b(?:part|pt)[\s._-]*0*(\d+)\b")
+
+
+def part_number(folder_name: str) -> str | None:
+    """N of a Part N / Pt N / Part.N / Part01 in a release folder name, else None."""
+    m = _PART_RE.search(folder_name)
+    return m.group(1) if m else None
+
+
+def rename_target(row: dict, trusted: bool = False, folder_name: str = "") -> tuple[str | None, str]:
+    """(new folder name, "") for a confident movie match, else (None, reason).
+
+    `trusted`: an overrides.csv row sets the match, so the doubt check is skipped.
+    A part number in `folder_name` (trusted, or a title that fits it) gives "Title (Year) - Part N"."""
     if row.get("status") == "tv":
         return None, "skip-tv"
     if row.get("status") not in ("matched", "no_genre"):
@@ -1947,9 +1965,14 @@ def rename_target(row: dict) -> tuple[str | None, str]:
     title, year = (row.get("matched_title") or "").strip(), (row.get("matched_year") or "").strip()
     if not title or not re.fullmatch(r"\d{4}", year):
         return None, "skip-no-match"
-    if match_doubt(row):
+    if not trusted and match_doubt(row):
         return None, "skip-doubt"
-    name = fs_clean(f"{title} ({year})")
+    part = part_number(folder_name)
+    if part and not trusted and not title_fits(folder_name, title):
+        part = None                             # a doubtful match keeps its plain name, so collisions still show
+    if part and part_number(title) == part:     # the title already says it (Deathly Hallows: Part 1)
+        part = None
+    name = fs_clean(f"{title} ({year})" + (f" - Part {part}" if part else ""))
     if BAD_FOLDER_CHARS.search(name):
         return None, "skip-chars"
     return name, ""
@@ -2016,7 +2039,8 @@ def title_doubt(row: dict, folder_name: str) -> str:
     return f"{folder_name} -> {title}"
 
 
-def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]]) -> list[dict]:
+def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]],
+                 overrides: dict | None = None) -> list[dict]:
     """One plan row per film unit: status rename | ok | repair | skip-*.
 
     `repair` is a folder this tool already renamed (its log row is in `logged`)
@@ -2039,10 +2063,12 @@ def plan_renames(rows: list[dict], root: Path, logged: set[tuple[str, str]]) -> 
         elif not u["folder"] or unit.name.lower() in franchise_names:
             rec["status"] = "skip-not-a-release-folder"
         else:
-            name, why = rename_target(r)
+            ovs = overrides or {}
+            trusted = override_sets_match(ovs, [r["path"]], unit.name)
+            name, why = rename_target(r, trusted, unit.name)
             if name is None:
                 rec["status"] = why
-            elif doubt := title_doubt(r, unit.name):
+            elif not trusted and (doubt := title_doubt(r, unit.name)):
                 rec["status"], rec["reason"] = "skip-doubtful-title", doubt
             else:
                 rec["dest"] = str(unit.parent / name)
@@ -2187,7 +2213,8 @@ def cmd_rename(args) -> None:
     root = (Path(args.source).expanduser() if args.source
             else Path(os.path.commonpath([r["path"] for r in rows])))
     plan = plan_renames(rows, root, {(r["src"], r["dest"]) for r in read_rename_log(workdir / RENAME_LOG)
-                                     if r.get("action") == "rename"})
+                                     if r.get("action") == "rename"},
+                        load_overrides(workdir / "overrides.csv"))
     write_csv(workdir / RENAME_REPORT, plan, RENAME_REPORT_FIELDS)
     counts: dict[str, int] = {}
     for p in plan:
@@ -2429,7 +2456,7 @@ def remove_purge_list_paths(path: Path, gone: str) -> int:
     return len(lines) - len(kept)
 
 
-def dedupe_plan(lib: dict, root: Path) -> list[dict]:
+def dedupe_plan(lib: dict, root: Path, overrides: dict | None = None) -> list[dict]:
     """One report row per copy of each duplicated film, action keep | delete | list.
 
     A duplicate is one IMDb id whose files sit in two or more units. A film is only
@@ -2458,6 +2485,7 @@ def dedupe_plan(lib: dict, root: Path) -> list[dict]:
                     bad = "a file of a copy cannot be read"
             names = [unit.name] + [Path(p).name for p in paths]
             copies.append({"unit": unit, "size": size, "bad": bad,
+                           "trusted": override_sets_match(overrides or {}, paths, unit.name),
                            "res": name_resolution(*names), "names": names})
         why = []
         if (
@@ -2469,7 +2497,8 @@ def dedupe_plan(lib: dict, root: Path) -> list[dict]:
         if any(root.resolve() not in c["unit"].resolve().parents for c in copies):
             why.append("a copy is outside --source")
         why += sorted({c["bad"] for c in copies if c["bad"]})
-        if not title or any(not title_fits(unit_title_name(c["unit"]), title) for c in copies):
+        if not title or any(not title_fits(unit_title_name(c["unit"]), title)
+                            for c in copies if not c["trusted"]):
             why.append("a copy's folder title does not fit the record title")
         yrs = [int(y) for c in copies if (y := parse_name(unit_title_name(c["unit"]))[1])]
         if yrs and max(yrs) - min(yrs) > 1:
@@ -2511,13 +2540,14 @@ def cmd_dedupe(args) -> None:
     Dry run unless --apply. Highest resolution (from the names) is kept; at equal
     resolution the larger total file size, then the first path. A film is listed
     and nothing deleted when its copies may not be one film or one release: a
-    folder title that does not fit the record, years more than 1 apart, a part of a
+    folder title that does not fit the record (unless the copy's
+    overrides.csv row sets title, year or imdb_id), years more than 1 apart, a part of a
     release, no readable resolution, TV, a copy outside --source, an unreadable
     file, or a copy folder holding another video. Writes dedupe_report.csv."""
     workdir = workdir_of(args)
     lib = load_library(workdir)
     root = Path(args.source).expanduser()
-    plan = dedupe_plan(lib, root)
+    plan = dedupe_plan(lib, root, load_overrides(workdir / "overrides.csv"))
     write_csv(workdir / DEDUPE_REPORT, [{k: v for k, v in p.items() if k != "_key"} for p in plan],
               DEDUPE_FIELDS)
     films: dict[str, list[dict]] = {}
