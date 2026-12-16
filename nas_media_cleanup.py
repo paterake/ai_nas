@@ -1987,13 +1987,31 @@ def title_fits(folder_name: str, title: str) -> bool:
     return bool(words) and words == title_words(title)
 
 
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7",
+          "viii": "8", "ix": "9", "x": "10"}
+_MATCHED_SKIP = {"the", "a", "an", "and", "of", "part"}
+
+
+def fold_numbers(words: set[str]) -> set[str]:
+    """Roman numerals ii-x become the digits 2-10, so Rocky II = Rocky 2."""
+    return {_ROMAN.get(w, w) for w in words}
+
+
 def title_doubt(row: dict, folder_name: str) -> str:
     """Why a matched title looks wrong for its own folder name, else ''.
 
-    Fires when the matched title does not fit the title parsed from the folder
-    name (extra or missing words either way), whatever the years say."""
+    One direction only: fires when the matched title has a word the title parsed
+    from the folder name lacks, whatever the years say. the/a/an/and/of/part are
+    ignored on the matched side and roman numerals ii-x equal digits 2-10. Extra
+    words in the folder name do not fire it. An empty parsed folder title does."""
     title = (row.get("matched_title") or "").strip()
-    if not title or title_fits(folder_name, title):
+    if not title:
+        return ""
+    folder = fold_numbers(title_words(parse_name(folder_name)[0]))
+    matched = fold_numbers(title_words(title) - _MATCHED_SKIP)
+    if not matched:
+        return ""
+    if folder and not matched - folder:
         return ""
     return f"{folder_name} -> {title}"
 
