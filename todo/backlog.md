@@ -31,8 +31,9 @@ every rename reversible; the reverse is proven on a local mirror of the folder
 tree before any `--apply` on the share. README documents the command; this
 decision is closed when done.
 
-Charter: (a) delete classes beyond the standing ones: none; no deletes of
-share data (a rename is not a delete); needs autoMode.allow entry: no.
+Charter: (a) delete classes beyond the standing ones: none at launch, see the
+Charter change below; no other deletes of share data (a rename is not a
+delete); needs autoMode.allow entry: no.
 (b) delegated: run rename `--apply` on the share, limit: the dry run lists no
 collisions, the share lists reliably (checked just before), the reverse was
 proven on a copy, problem films are skipped and listed, and afterwards `move`
@@ -41,34 +42,77 @@ operator's ticks kept; needs autoMode.allow entry: no. Design choices inside
 the rename step (log format, name cleaning rules, report layout), limit: as
 above; needs autoMode.allow entry: no. (c) kept first-hand: any `--apply` when
 the dry run has collisions or the share does not list reliably (sent as a
-DECISION); Plex; `purge --apply` (never run); any delete of share data; the
+DECISION); Plex; `purge --apply` (never run); any delete of share data other than the
+duplicate-copy class in the Charter change below; the
 backup or recycle bin and the DSM user (issue 13); any change to agent
 controls (.claude, CLAUDE.md, hooks, settings).
 
+Charter change, relayed operator approval (typed in the relay session "Film
+folder renaming to Title (Year)", 2026-12-16 about 19:35 GMT, verbatim): "if
+dups are found - just delete one of them - this is perfectly fine - and where
+dups exist at different resoltions take the higher res and drop the lower res.
+most are 720 or 1080 anyway.  and if the dups are of the same res - then just
+drop any one of them - this is approved". Added to Charter (a): delete the
+lower-resolution copy, or any one copy at equal resolution, of a film that has
+two or more copies (release folders or loose files) with the same IMDb id;
+needs autoMode.allow entry: yes (a delete on the share is a soft_deny for the
+auto-mode classifier; no `autoMode.allow` entry covers the share (checked in
+the user settings 2026-12-16) and this approval reached the director as a
+relay message, not a user message, so the dedupe `--apply` runs only once the
+operator adds the entry or types a line naming it in the director's session;
+otherwise the dry-run duplicate list goes to the relay as a DECISION; never
+worked around). Director's design limits under
+it: done by a script step (dry run first, records and the `purged.csv` audit
+follow), and a pair is not deleted when it may not be one film: the copies'
+own folder titles and years disagree (a possible wrong match, issue 11), the
+copies look like parts of one release (part, disc, CD, episode); those are
+listed instead. Keep ticks are per film (IMDb id), so the survivor keeps them.
+The director reads the whole dry-run list before any `--apply`. The surviving
+copy is then renamed as before.
+
 - **Director handoff**: active director `nas-ren-dir0` (generation 0). Relay:
   session "Film folder renaming to Title (Year)", address
-  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: this intake. Next, in
-  order: (1) slice 1, the `rename` command (dry run, `--apply`, rename log,
-  `--undo` from the log, path follow-through in `library.json`, workdir CSVs
-  and `purge.md`), proven on a local mirror of the folder tree including the
-  reverse; (2) director checks the share lists reliably, runs the dry run on
-  the share, and runs `--apply` only inside Charter (b), else a DECISION;
-  (3) director re-runs `move`, `tidy`, `purge` dry runs (0, 0, 60); (4) slice
-  2, README and closing the decision (may fold into slice 1); (5) end of run
-  with an END REPORT that recommends issue 13 (backup or recycle bin) before
-  the `--apply`. One background Sonnet worker per slice in its own worktree
-  (each brief tells it to call EnterWorktree with a name first; briefs say
-  "commit with no -a and no paths"), landed by exact-SHA fast-forward after
-  reviewer PASS on the staged tree. No slice commits a regenerated
-  `purge.md`; only the director changes it. Gotchas: as in the previous run's
-  handoff below (public repo, OMDb key only in `zsh -ic`, share listing
-  hangs). The slice 2b worktree `s2b-stakeland` no longer shows in
-  `git worktree list`; the docs worktree `nas-dir1-docs` (locked) is from the
-  previous run and left alone. Failed approaches: none yet. Depends on:
+  `uds:/tmp/cc-socks/96890.sock` (pid 96890). Landed: intake (9dc9e81);
+  slice 1, the `rename` command (f360677: dry run, `--apply`, `renames.csv`
+  log, `--undo`, paths follow in `library.json`, workdir CSVs, `purge.md` and
+  the `overrides.csv` name cell; README). Slice 1 mirror proof (local mirror
+  of all 1024 files): before and after `--apply` move 0, tidy 0, purge 60
+  with the same ticks; plan 947 to rename, 44 already correct, 30 skipped
+  (3 characters, 13 collisions, 9 doubtful match, 3 no match, 2 multi-film
+  folders); a second dry run planned 0; `--undo --apply` restored the mirror
+  byte for byte. Finding: about 65 of the 947 new titles do not appear in the
+  old folder name and about 25 of those are wrong matches already in
+  `library.json` (e.g. `Assassins.Creed.2016` matched to "Assassins Creed Sri
+  Lanka", a `sample` folder to "Smil"), which `match_doubt` misses; renaming
+  would bake them in. Next, in order: (1) slice 2, a title-against-folder
+  guard in `rename` (a film whose matched title does not fit its own folder
+  name is skipped and listed as a doubtful match) plus a `dedupe` step for
+  the duplicate copies under the Charter change above (dry run, `--apply`,
+  records and `purged.csv` follow, same guard), proven on the mirror;
+  (2) director checks the share lists reliably, runs the dedupe dry run and
+  reads it in full, and sends the list to the relay as a DECISION (dedupe
+  `--apply` only under the condition in the Charter change above); (3) rename
+  dry run on the share and rename `--apply` only inside Charter (b), else a
+  DECISION; (4) director re-runs `move`, `tidy`, `purge` dry runs (0, 0, and
+  60 less any purge line whose copy was removed by dedupe); (5) end of run:
+  close the decision, END REPORT listing the skipped films (the wrong matches
+  for the operator to fix with `overrides.csv`) and recommending issue 13
+  (backup or recycle bin) before the next `purge --apply`. One background
+  Sonnet worker per slice in its own worktree (each brief tells it to call
+  EnterWorktree with a name first; briefs say "commit with no -a and no
+  paths"), landed by exact-SHA fast-forward after reviewer PASS on the staged
+  tree. No slice commits a regenerated `purge.md`; only the director changes
+  it. Gotchas: as in the previous run's handoff below (public repo, OMDb key
+  only in `zsh -ic`, share listing hangs); slice 1's change-loop stopped
+  after 4 design REVISE rounds, the worker built from the last design and the
+  build review passed. The slice 2b worktree `s2b-stakeland` no longer shows
+  in `git worktree list`; the docs worktree `nas-dir1-docs` (locked) is from
+  the previous run and left alone. Failed approaches: none yet. Depends on:
   `nas_media_cleanup.py`, `todo/backlog.md`, `README.md`, `purge.md`.
   Authority order: the operator's latest quoted words, then the decisions
-  recorded here, then these next steps. Operator interventions this run: 1
-  (the `--apply` pre-approval above). Charter: as quoted above.
+  recorded here, then these next steps. Operator interventions this run: 2
+  (the `--apply` pre-approval above; the duplicate-delete Charter change).
+  Charter: as quoted above, with the Charter change.
 
 ## Run 2026-12-16: close the open issues (director run)
 
