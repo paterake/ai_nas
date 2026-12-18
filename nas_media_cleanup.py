@@ -6,7 +6,8 @@
 """NAS media cleanup: one file, films.xlsx, says which films are on the share, how
 they rate and which to purge.
 
-films.xlsx lives in the workdir. Columns: location,title,rating,imdb_id,keep.
+films.xlsx lives in the workdir. Columns: location,title,rating,rt_rating,imdb_id,keep
+(rating is IMDb, rt_rating the Rotten Tomatoes critics score or - if OMDb has none).
 One row per film folder: `location` is the folders above the film folder, relative
 to the share root (e.g. `Action` or `Thriller/James Bond`; the top one is the genre),
 `title` is the film's folder name, so the folder is root/location/title; `keep` is
@@ -15,8 +16,8 @@ keep, purge or blank.
   scan    list the share (read-only): add a row for each new film folder, re-path
           a row whose folder now sits under another genre, drop rows whose folder
           is gone, and print what changed.
-  lookup  fill in imdb_id and rating from OMDb (key: $OMDB_API_KEY) for
-          rows missing either. A wrong match is fixed by editing the imdb_id.
+  lookup  fill in imdb_id, rating and rt_rating from OMDb (key: $OMDB_API_KEY)
+          for rows missing any. A wrong match is fixed by editing the imdb_id.
   purge   delete the folders of the rows whose keep is purge; dry run unless
           --apply.
 
@@ -60,7 +61,8 @@ class OmdbQuotaError(Exception):
 # The workdir holds films.xlsx (and an old films.csv until it is converted); it lives outside the repo.
 DEFAULT_WORKDIR = Path.home() / "Documents" / "__ai" / "ai_nas"
 FILMS_FILE = "films.xlsx"
-FIELDS = ["location", "title", "rating", "imdb_id", "keep"]
+FIELDS = ["location", "title", "rating", "rt_rating", "imdb_id", "keep"]
+FIELDS_V5 = ["location", "title", "rating", "imdb_id", "keep"]  # workbook header before rt_rating
 OLD_FIELDS = ["movie", "location", "rating", "imdb_id", "keep"]  # old header, converted once
 OLD_FILE = "films.csv"
 
@@ -200,9 +202,12 @@ def _cell(v) -> str:
 def _convert(header: list, rows: list[list], p: Path) -> list[dict]:
     if header == OLD_FIELDS:  # old header: movie is now title
         header = ["title" if h == "movie" else h for h in header]
-    elif header != FIELDS:
+    elif header not in (FIELDS, FIELDS_V5):
         sys.exit(f"error: {p} must have exactly the columns {','.join(FIELDS)}")
-    return [dict(zip(header, row)) for row in rows]
+    out = [dict(zip(header, row)) for row in rows]
+    for r in out:
+        r.setdefault("rt_rating", "")
+    return out
 
 
 def film_path(r: dict) -> str:
@@ -221,14 +226,14 @@ def load_films(workdir: Path, create: bool = False) -> list[dict]:
         data = [r for r in data if any(r)]
         if not data:
             sys.exit(f"error: {p} is empty")
-        return _convert(data[0], [(r + [""] * 5)[:5] for r in data[1:]], p)
+        return _convert(data[0], [(r + [""] * len(data[0]))[:len(data[0])] for r in data[1:]], p)
     old = workdir / OLD_FILE
     if old.exists():  # one-time migration; the next save writes films.xlsx
         import csv
         with old.open(newline="", encoding="utf-8") as fh:
             reader = csv.reader(fh)
             header = next(reader, [])
-            return _convert(header, [(r + [""] * 5)[:5] for r in reader if any(r)], old)
+            return _convert(header, [(r + [""] * len(header))[:len(header)] for r in reader if any(r)], old)
     if create:
         return []
     sys.exit(f"error: {p} is missing - run `scan` first")
@@ -349,7 +354,7 @@ def cmd_scan(args) -> None:
     films = [r for r in films if not any(r is d for d in dropped_rows)]
     for loc in new:
         films.append({"location": found[loc][0], "title": found[loc][1],
-                      "rating": "", "imdb_id": "", "keep": ""})
+                      "rating": "", "rt_rating": "", "imdb_id": "", "keep": ""})
     films.sort(key=lambda r: (nfc(r["location"]).lower(), nfc(r["title"]).lower()))
     save_films(workdir, films)
     print(f"scanned {len(found)} film folders under {root} in {time.monotonic() - t0:.1f}s; "
@@ -458,6 +463,14 @@ def extract(data: dict):
     return None if v in (None, "N/A", "") else v
 
 
+def extract_rt(data: dict) -> str:
+    """Rotten Tomatoes critics score (e.g. "91%") from an OMDb response, or "-" if none."""
+    for x in data.get("Ratings") or []:
+        if x.get("Source") == "Rotten Tomatoes" and x.get("Value"):
+            return x["Value"]
+    return "-"
+
+
 def cmd_lookup(args) -> None:
     apikey = args.apikey or os.environ.get("OMDB_API_KEY")
     if not apikey:
@@ -466,7 +479,7 @@ def cmd_lookup(args) -> None:
     films = load_films(workdir)
     session, cache = build_session(), {}
     todo = [r for r in films
-            if not r["imdb_id"] or not r["rating"] or (args.refresh and r["imdb_id"])]
+            if not r["imdb_id"] or not r["rating"] or not r["rt_rating"] or (args.refresh and r["imdb_id"])]
     done = missing = 0
     try:
         for r in todo:
@@ -482,8 +495,9 @@ def cmd_lookup(args) -> None:
             if not r["imdb_id"]:
                 r["imdb_id"] = data.get("imdbID", "")
             rating = extract(data)
-            if rating:
+            if rating and (not r["rating"] or args.refresh):
                 r["rating"] = rating
+            r["rt_rating"] = extract_rt(data)
             done += 1
             time.sleep(args.sleep)
     except OmdbQuotaError as exc:
@@ -559,7 +573,7 @@ def cmd_purge(args) -> None:
     if not args.apply:
         print(f"dry run: {len(todo)} folders would be permanently deleted")
         for r in todo:
-            print(f"  {film_path(r)}  (rating {r['rating'] or '-'})")
+            print(f"  {film_path(r)}  (imdb {r['rating'] or '-'}, rt {r['rt_rating'] or '-'})")
         print("re-run with --apply to delete")
         return
     done = 0
@@ -583,8 +597,8 @@ def main() -> None:
     s = sub.add_parser("scan", help="sync films.xlsx with the film folders on the share (read-only)")
     s.set_defaults(func=cmd_scan)
 
-    lk = sub.add_parser("lookup", help="fill in imdb_id and rating from OMDb")
-    lk.add_argument("--refresh", action="store_true", help="look up the rating of every row with an imdb_id again")
+    lk = sub.add_parser("lookup", help="fill in imdb_id, rating and rt_rating from OMDb")
+    lk.add_argument("--refresh", action="store_true", help="look up the ratings (IMDb and Rotten Tomatoes) of every row with an imdb_id again")
     lk.add_argument("--apikey", help="OMDb key (default: $OMDB_API_KEY)")
     lk.add_argument("--sleep", type=float, default=0.2, help="seconds between lookups")
     lk.set_defaults(func=cmd_lookup)
