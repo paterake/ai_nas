@@ -2,6 +2,8 @@
 
 NAS-related work (Synology DS920+): [setup.md](setup.md) for the box.
 
+Family film taste, for choosing films to add: [film_taste.md](film_taste.md).
+
 Open: back up the `video` share, or turn on its recycle bin, before any `purge --apply` (`setup.md` also lists the Volume 1 file-system warning, whose fix starts with a backup).
 
 ```
