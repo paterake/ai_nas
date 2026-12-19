@@ -6,9 +6,9 @@ What the family likes to watch, worked out from the films kept on the NAS after 
 
 Films every member of the family likes, without exception:
 
-- Stardust (2007)
-- The Incredibles (2004) (the operator said "the invincibles"; read as The Incredibles, to be confirmed)
-- The Gentlemen (2019)
+- Stardust (2007): the family's most favourite and most often watched film
+- The Gentlemen (2019): the most watched alongside Stardust
+- The Incredibles (2004) and Incredibles 2 (2018): both brilliant films for the family
 - All the Knives Out films: Knives Out (2019) is on the NAS; Glass Onion and Wake Up Dead Man are not yet
 - Hot Fuzz (2007)
 
@@ -41,14 +41,20 @@ Critics' scores don't decide what the family keeps. Several films the family mar
 ## The operator's own preferences
 
 - **Crime with momentum:** Heat, The Departed, Scarface, GoodFellas, Casino and The Untouchables are the operator's picks.
-- **Pace over slow atmosphere:** Doctor Sleep is preferred to The Shining.
+- **Pace over slow atmosphere:** Doctor Sleep is preferred to The Shining. The Exorcist could not be enjoyed. Taxi Driver was liked for its ending, not the slow build to it.
+- **Tom Holland:** The Devil All the Time was liked, and his Spider-Man films (solo and Avengers) are fine. Cherry and Chaos Walking were not enjoyed; Chaos Walking was awful.
+- **Music and ambition:** Whiplash and Sing Street are both great: two extremes of a similar theme. Sing Street is light and keeps the family laughing; Whiplash brings the drama. Films about music and the drive to make it are a style that works.
+- **Ordinary people in over their heads:** Date Night and Game Night work well: comedy where regular people get caught up in a crime plot.
+- **Not all comedy works.** Comedy that runs out of jokes or turns too serious part-way fails: The 40-Year-Old Virgin is funny for half an hour, then isn't; Anchorman didn't work despite its praise. Stupid comedies don't work: none of the Zoolander films are enjoyed. Crude humour can work when it comes naturally (Ted), but comedies that try too hard don't. The exception is Blended, which works. Free Guy is amazing and one of the operator's favourites.
+- **Connected stories:** the family loves Love Actually, and films made of vignettes that connect: several storylines that join up. This structure is part of why Lock, Stock, Snatch, The Gentlemen, Pulp Fiction, Seven Psychopaths and Three Billboards work. Not every film built this way works, though: Lucky Number Slevin and Smokin' Aces were not liked.
+- **Simple sci-fi can work despite reviews:** 65 (Adam Driver) was enjoyed as a straightforward sci-fi film, though panned and weak.
 - **Sam Rockwell** films are the operator's favourites: Seven Psychopaths, Moon.
 - **Sci-fi action** of the Star Wars, Star Trek and Dune kind, and all superhero films.
 - **Not wanted:** La La Land, Top Gun: Maverick (the operator; Top Gun: Maverick was already removed from the NAS).
 
 ## What gets cut
 
-The clean-up removed mostly animation, straight comedy, biopics and crime that didn't fit the styles above. Kids' animation, biopics and older classics are low priority to add.
+The clean-up removed mostly animation, straight comedy, biopics and crime that didn't fit the styles above. Kids' animation, biopics and older classics are low priority to add, though family animation such as The Incredibles is an exception.
 
 ## Candidates to add
 
