@@ -4,13 +4,17 @@ What the family likes to watch, worked out from the films kept on the NAS after 
 
 ## Shared favourites
 
-Named by the family as films everyone likes:
+Films every member of the family likes, without exception:
 
 - Stardust (2007)
-- John Carter (2012)
+- The Incredibles (2004) (the operator said "the invincibles"; read as The Incredibles, to be confirmed)
 - The Gentlemen (2019)
-- Snatch (2000): not yet on the NAS
-- Knives Out (2019)
+- All the Knives Out films: Knives Out (2019) is on the NAS; Glass Onion and Wake Up Dead Man are not yet
+- Hot Fuzz (2007)
+
+Also loved, though panned by critics: John Carter (2012).
+
+Also named as favourites: Snatch (2000), not yet on the NAS.
 
 **Guy Ritchie is a director every member of the family enjoys.** His films are the safest choice when adding to the library. Already held: Lock, Stock and Two Smoking Barrels, The Gentlemen, The Man from U.N.C.L.E., Sherlock Holmes and A Game of Shadows, Wrath of Man.
 
@@ -18,7 +22,8 @@ Named by the family as films everyone likes:
 
 Tone matters more than genre: playful, witty and stylish, with a large cast of colourful characters, and a story that has fun with itself. The shared favourites are light in tone; the wider library also keeps darker crime (see below), so tone is a guide for shared viewing, not a filter.
 
-- **Comic crime capers and whodunnits:** clever plots and funny dialogue (Knives Out, The Gentlemen, Snatch).
+- **Comic crime capers and whodunnits:** clever plots and funny dialogue (Knives Out, The Gentlemen, Hot Fuzz, Snatch).
+- **Family-friendly superheroes:** The Incredibles, Blue Beetle.
 - **Adventure with heart and humour:** romance, a quest and a wink (Stardust, John Carter).
 
 ## The library as a whole
@@ -33,6 +38,14 @@ Tone matters more than genre: playful, witty and stylish, with a large cast of c
 
 Critics' scores don't decide what the family keeps. Several films the family marked `keep` were panned by critics: Jupiter Ascending, Valerian, John Carter (52% on Rotten Tomatoes), Moonfall, The Dark Tower, 65. Treat a low Rotten Tomatoes score as a warning, not a reason to skip a fun sci-fi or fantasy adventure.
 
+## The operator's own preferences
+
+- **Crime with momentum:** Heat, The Departed, Scarface, GoodFellas, Casino and The Untouchables are the operator's picks.
+- **Pace over slow atmosphere:** Doctor Sleep is preferred to The Shining.
+- **Sam Rockwell** films are the operator's favourites: Seven Psychopaths, Moon.
+- **Sci-fi action** of the Star Wars, Star Trek and Dune kind, and all superhero films.
+- **Not wanted:** La La Land, Top Gun: Maverick (the operator; Top Gun: Maverick was already removed from the NAS).
+
 ## What gets cut
 
 The clean-up removed mostly animation, straight comedy, biopics and crime that didn't fit the styles above. Kids' animation, biopics and older classics are low priority to add.
@@ -41,10 +54,15 @@ The clean-up removed mostly animation, straight comedy, biopics and crime that d
 
 Checked against `films.xlsx` on 2026-12-19; none of these were in the library:
 
-- **Guy Ritchie:** Snatch, RocknRolla, Operation Fortune, The Ministry of Ungentlemanly Warfare
-- **More Knives Out:** Glass Onion, Wake Up Dead Man
+- **Favourites not yet held:** Snatch, Moon, Glass Onion, Wake Up Dead Man, Heat, Scarface, The Untouchables
+- **Guy Ritchie:** RocknRolla, Operation Fortune, The Ministry of Ungentlemanly Warfare
+- **Edgar Wright (Hot Fuzz):** Shaun of the Dead, the missing third of the Cornetto Trilogy folder
 - **Comic whodunnits:** See How They Run; Murder on the Orient Express (2017), to go with the Poirot folder
+- **Sam Rockwell:** Galaxy Quest, The Green Mile, Argylle, The Assassination of Jesse James
 - **In the spirit of Stardust:** The Princess Bride
 - **Stylish, funny action:** Kingsman and its sequels
+- **From the IMDb Top 250:** The Usual Suspects, L.A. Confidential, Fight Club, Shutter Island, Inglourious Basterds, Catch Me If You Can, The Sting, The Big Lebowski, Inception, The Prestige, V for Vendetta, Gladiator, Pirates of the Caribbean: The Curse of the Black Pearl
+- **Gaps in series already held:** The Terminator and Terminator 2, Jurassic Park (1993), Indiana Jones and the Last Crusade, Star Trek (2009)
+- **Other sci-fi:** The Fifth Element, District 9
 
 Next step: a fuller list that works through each theme and fills the gaps in series the library already holds, checking every film against `films.xlsx` first.
