@@ -29,9 +29,9 @@ Pick one route.
 
 ### A. SMB share (posters, recommended)
 
-1. On the NAS (DSM → Control Panel → User & Group): create a user `kodi` with **Read only** on the `video` share and no other access.
+1. On the NAS: use the existing `video` user, which has **Read only** on the `video` share and no other access. No new user is needed.
 2. On the NAS (File Services → SMB → Advanced): the minimum SMB protocol can stay at SMB2. Kodi 21 speaks SMB2/3.
-3. In Kodi: Videos → Files → Add videos → Browse → Add network location → protocol **SMB**, server `192.168.68.59`, share `video`, user `kodi`, then enter the password. Kodi stores the password on the Pi, not in this repo.
+3. In Kodi: Videos → Files → Add videos → Browse → Add network location → protocol **SMB**, server `192.168.68.59`, share `video`, user `video`, then enter the password. Kodi stores the password on the Pi, not in this repo.
 4. Set content: **Movies**, scraper **The Movie Database Python**. Folder layout: tick "Movies are in separate folders that match the movie title", because the share has one folder per film (see `implementation/nas_media/nas_media_cleanup.py`).
 
 Or copy [sources.xml](../../../config/pi_kodi/sources.xml) to `/storage/.kodi/userdata/sources.xml` over SSH (`scp config/pi_kodi/sources.xml root@pi-kodi:/storage/.kodi/userdata/sources.xml`), restart Kodi, then set the content type as in step 4. Kodi asks for the password the first time.
@@ -55,7 +55,7 @@ To find and download subtitles:
 3. Settings → Player → Language:
    - **Preferred subtitle language:** English.
    - **Default movie service:** OpenSubtitles.com.
-   - **Subtitle storage location:** **Custom location**, a folder on the Pi such as `/storage/subtitles`. The default saves next to the film, which fails because the `kodi` user can only read the NAS.
+   - **Subtitle storage location:** **Custom location**, a folder on the Pi such as `/storage/subtitles`. The default saves next to the film, which fails because the `video` user can only read the NAS.
 4. While a film plays: subtitle button → **Download**, then pick one.
 
 ## Limits and checks
