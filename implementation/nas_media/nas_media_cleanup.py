@@ -24,9 +24,9 @@ keep, purge or blank.
 The share root defaults to ~/mnt/video (option --root).
 
 Examples:
-  uv run nas_media_cleanup.py scan
-  uv run nas_media_cleanup.py lookup
-  uv run nas_media_cleanup.py purge
+  uv run implementation/nas_media/nas_media_cleanup.py scan
+  uv run implementation/nas_media/nas_media_cleanup.py lookup
+  uv run implementation/nas_media/nas_media_cleanup.py purge
 """
 
 import argparse
