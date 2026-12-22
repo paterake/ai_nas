@@ -7,7 +7,7 @@ Record of replacing the failed DS412+ with a DS920+, migrating the original disk
 - Unit: Synology DS920+, Intel Celeron J4125 (Gemini Lake), running DSM 7.
 - RAM: 4 GB soldered, plus one free SO-DIMM slot.
 - Disks: four drives carrying the volume migrated from the DS412+.
-- Address: `192.168.68.59` (DSM on port 5000, Plex on port 32400).
+- Address: `192.168.68.59` on the home LAN (DSM on port 5000, Plex on port 32400); `ds920plus` / `100.122.54.92` on the tailnet.
 
 ## Why the DS412+ was replaced
 
@@ -42,6 +42,24 @@ Notes that bit during setup:
 - QuickConnect does **not** forward Plex port 32400, and its URLs can return `400 Bad Request` on that port — use the LAN IP.
 - DSM 7 requires granting the `PlexMediaServer` system user **Read** on shared folders, or the library scan finds nothing.
 - Plex updates must be installed manually via `.spk`; the in-app updater can't self-modify a Synology package.
+
+## Remote access (Tailscale)
+
+The NAS runs the Tailscale package and is on the tailnet as `ds920plus` (`100.122.54.92`), with MagicDNS on. The Mac is `mbp16-m1max` (`100.93.214.62`). Machines are managed at `https://console.tailscale.com/admin/machines`.
+
+Away from the home network, use the tailnet name in place of the LAN IP:
+
+- DSM: `ds920plus:5000` / `ds920plus:5001`.
+- Plex: `ds920plus:32400/web`.
+- SMB: `//<user>@ds920plus/video` (or the `100.122.54.92` address).
+- DLNA (port 50001) does not answer over Tailscale; it is LAN-only.
+
+No subnet router: only the NAS itself is reachable, not the rest of `192.168.68.0/24`. The operator chose this ("ds920plus is fine").
+
+Notes that bit during setup:
+
+- **NordVPN on the Mac blocks Tailscale traffic.** `tailscale ping ds920plus` succeeds but normal ping and TCP connections time out. Disconnecting NordVPN on the Mac opened every port (proven 2026-12-21). Check this before suspecting the NAS firewall.
+- The Tailscale package on the NAS is old (1.58.2). Update it from Package Center while on the LAN.
 
 ## VPN (NordVPN via built-in OpenVPN client)
 
