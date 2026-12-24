@@ -61,4 +61,24 @@ To find and download subtitles:
 ## Limits and checks
 
 - If a film stutters, check its codec (Kodi: `o` key during playback). HEVC/4K means it needs route C or another player.
-- Off the home LAN the Pi does not reach the NAS (no Tailscale on LibreELEC by default). It is a home-TV box only.
+- The Pi now reaches the NAS off the home LAN through Tailscale (see "Cabin deployment" below).
+
+## Cabin deployment (2026-12-24)
+
+The Pi was moved to the cabin Wi-Fi (operator: "did not work well on the home network"). It reaches the NAS over Tailscale.
+
+Facts (done and observed):
+
+- LibreELEC 12 has no Tailscale add-on (LE13 only, per the LibreELEC forum). Tailscale 1.106.6 (arm static binary) is installed in `/storage/tailscale`.
+- Systemd unit `/storage/.config/system.d/tailscaled.service`: `ExecStart=/storage/tailscale/tailscaled --statedir=/storage/.config/tailscale`, `After=` and `Wants=network-online.target`, `Restart=on-failure`, `WantedBy=multi-user.target`.
+- Tailnet node `pi-kodi`, `100.80.204.80`; key expiry disabled.
+- SSH: `root@pi-kodi` (cabin LAN `192.168.1.114`). The password is in the age secret `KODI_SSH` (name only; use `$KODI_SSH`).
+- Kodi source changed to `smb://100.122.54.92/video/`; the previous file is `/storage/.kodi/userdata/sources.xml.bak-home-lan`. The library may need a re-scan. `config/pi_kodi/sources.xml` in this repo matches.
+- `tailscale status` health shows a connmark kernel-module warning; it did not stop the node joining.
+
+Gotchas:
+
+- `pkill -f 'tailscale up'` over ssh matches the ssh shell's own command line and kills the session. Use `pkill -f '[t]ailscale up'`.
+- The first approval was lost when `tailscaled` lost the control server at 14:42. Fix: `systemctl restart tailscaled`, then `tailscale up --hostname=pi-kodi --force-reauth`, and approve the new link.
+
+Open: the NAS has been off the tailnet since 2026-12-23 18:48 GMT, so Kodi at the cabin cannot play until it is fixed. See "Open issue: NAS off Tailscale" in `implementation/nas_setup/docs/RUNBOOK.md`.

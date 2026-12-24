@@ -3,7 +3,7 @@
         <default pathversion="1"></default>
         <source>
             <name>NAS films</name>
-            <path pathversion="1">smb://192.168.68.59/video/</path>
+            <path pathversion="1">smb://100.122.54.92/video/</path>
             <allowsharing>true</allowsharing>
         </source>
     </video>

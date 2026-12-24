@@ -75,6 +75,33 @@ Caveat: while the VPN is active with the default-gateway option, inbound remote 
 
 The DSM built-in client has no native kill switch and cannot run at the same time as the VPN Server package.
 
+## Open issue: NAS off Tailscale (since 2026-12-23)
+
+Needs someone on the home network to assess; an agent can follow the checklist below.
+
+Facts (observed):
+
+- `ds920plus` (`100.122.54.92`) went off the tailnet at 2026-12-23 18:48 GMT, right after a Deco firmware update rebooted the mesh.
+- The Deco app shows the NAS wired to a Deco at `192.168.68.61`. It was `.59`; there is no DHCP reservation.
+- QuickConnect ID `paterake`: `Serv.php` `get_server_info` returns errno 4, suberrno 0, with empty sites. The ID exists but the NAS is not checking in. An unknown alias returns suberrno 1 "Alias not found".
+- The Pi (`pi-kodi`) and the Mac (`mbp16-m1max`) are both Connected on the tailnet, so the fault is on the NAS side.
+
+Hypothesis (unproven): the NAS-wide NordVPN OpenVPN tunnel (default gateway on) died after the reboot, so the NAS has no outbound internet and reaches neither Tailscale nor QuickConnect. A port forward is unlikely to help for the same reason.
+
+Checklist (on the home network):
+
+1. Open DSM at `http://192.168.68.61:5000`. If it will not load, power-cycle the NAS.
+2. Control Panel > Network > Network Interface: check the NordVPN profile status. If it is stuck or disconnected, reconnect it; if it will not connect, disconnect it (the NAS then goes straight to the internet).
+3. If the VPN is Connected, suspect the Tailscale package: Package Center > Tailscale > Run, and update it from 1.58.2.
+4. Confirm `ds920plus` shows Connected in the Tailscale console.
+5. Verify from the Pi: `tailscale status`, `nc -z 100.122.54.92 445`, and that Kodi lists the films.
+
+Follow-ups:
+
+- Reserve the NAS address in the Deco app (Clients > ds920plus > Reserve IP).
+- Decide whether to keep the default-gateway VPN. This is the operator's choice and is not decided.
+- Once the address is settled, update the other `192.168.68.59` references in this repo (this file, and `implementation/pi_kodi/docs/RUNBOOK.md` step 3).
+
 ## Open issue: Volume 1 file system warning
 
 Volume 1 reports a persistent "File system error detected" / Warning even though all four drives pass SMART and the RAID pool is healthy. SSH diagnostics (`dmesg`, logs) traced it to **ext4 metadata corruption from around 2020**, on the old DS412+ unit — corrupted inodes and extended attributes (inodes 4770109, 6565693, 4821680, 4821674). The volume is mounted read-write and 33% full, so neither space nor a read-only mount is the cause. The indexing service (`synoindexscand`) re-triggers the errors during scans, which is why the GUI file-system check never clears the flag.
