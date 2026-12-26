@@ -6,7 +6,7 @@ Turns the spare Raspberry Pi 2 Model B kit (ModMyPi, 2015) into a Kodi box on an
 
 - 32-bit ARM (Cortex-A7), 1 GB RAM, 100 Mbit Ethernet, USB 2.0.
 - Hardware video decode for **H.264 up to 1080p** only. HEVC (H.265), 10-bit and 4K files stutter or fail. For those, use Plex on the TV (the DS920+ transcodes).
-- Use the wired Ethernet cable. The 2015 Nano Wi-Fi dongle is too slow for high-bitrate files.
+- The Pi now runs on the cabin Wi-Fi (see "Cabin deployment" below). At home, prefer the wired Ethernet cable: the 2015 Nano Wi-Fi dongle is too slow for high-bitrate files.
 - It cannot be a current media server: Jellyfin 10.11 dropped 32-bit ARM, and Plex is already on the NAS.
 
 ## 1. Flash LibreELEC
@@ -31,7 +31,7 @@ Pick one route.
 
 1. On the NAS: use the existing `video` user, which has **Read only** on the `video` share and no other access. No new user is needed.
 2. On the NAS (File Services → SMB → Advanced): the minimum SMB protocol can stay at SMB2. Kodi 21 speaks SMB2/3.
-3. In Kodi: Videos → Files → Add videos → Browse → Add network location → protocol **SMB**, server `192.168.68.59`, share `video`, user `video`, then enter the password. Kodi stores the password on the Pi, not in this repo.
+3. In Kodi: Videos → Files → Add videos → Browse → Add network location → protocol **SMB**, server `192.168.68.61`, share `video`, user `video`, then enter the password. Kodi stores the password on the Pi, not in this repo.
 4. Set content: **Movies**, scraper **The Movie Database Python**. Folder layout: tick "Movies are in separate folders that match the movie title", because the share has one folder per film (see `implementation/nas_media/nas_media_cleanup.py`).
 
 Or copy [sources.xml](../../../config/pi_kodi/sources.xml) to `/storage/.kodi/userdata/sources.xml` over SSH (`scp config/pi_kodi/sources.xml root@pi-kodi:/storage/.kodi/userdata/sources.xml`), restart Kodi, then set the content type as in step 4. Kodi asks for the password the first time.
@@ -81,4 +81,6 @@ Gotchas:
 - `pkill -f 'tailscale up'` over ssh matches the ssh shell's own command line and kills the session. Use `pkill -f '[t]ailscale up'`.
 - The first approval was lost when `tailscaled` lost the control server at 14:42. Fix: `systemctl restart tailscaled`, then `tailscale up --hostname=pi-kodi --force-reauth`, and approve the new link.
 
-Open: the NAS has been off the tailnet since 2026-12-23 18:48 GMT, so Kodi at the cabin cannot play until it is fixed. See "Open issue: NAS off Tailscale" in `implementation/nas_setup/docs/RUNBOOK.md`.
+The NAS outage that stopped cabin playback (off the tailnet from 2026-12-23) was resolved on 2026-12-26: see [Resolved incident: NAS off Tailscale](../../nas_setup/docs/RUNBOOK.md#resolved-incident-nas-off-tailscale-2026-12-23-to-2026-12-26).
+
+Not yet verified: cabin playback after the fix. `pi-kodi` was offline in Tailscale on 2026-12-26 (last seen a day earlier, likely powered off at the cabin).
