@@ -90,6 +90,7 @@ If it happens again:
 1. Symptom: `ds920plus` is offline in the Tailscale console, and QuickConnect `get_server_info` for `paterake` returns errno 4, suberrno 0, empty sites (a healthy NAS returns errno 0; checked with the VPN on).
 2. On the home LAN, look at DSM (`http://192.168.68.61:5000`) or run the package-server check above. A "Connected" VPN status does not prove the tunnel works.
 3. Disconnect, then Connect the VPN profile.
+4. If Plex Web then shows "Not authorised" / "You do not have access to this server." on the library, restart Plex Media Server (this session used `SYNO.Core.Package.Control` stop then start with id `PlexMediaServer`). On 2026-12-26 the server stayed in that state after the internet came back, and reloading did not clear it; after the restart the Films library opened.
 
 Operator decisions:
 
