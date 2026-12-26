@@ -9,6 +9,17 @@ Record of replacing the failed DS412+ with a DS920+, migrating the original disk
 - Disks: four drives carrying the volume migrated from the DS412+.
 - Address: `192.168.68.61` on the home LAN, reserved in the Deco app (More > Advanced > Address Reservation); DSM on port 5000, Plex on port 32400; `ds920plus` / `100.122.54.92` on the tailnet.
 
+## Browser addresses
+
+On the home (Deco) network:
+
+- DSM: `http://192.168.68.61:5000`. It redirects to `https://192.168.68.61:5001`. If DSM still has its default self-signed certificate, the browser warns that the connection is not private (Advanced > Proceed).
+- Plex: `http://192.168.68.61:32400/web`.
+
+From a device on the tailnet, at home or away: `http://ds920plus:5000` and `http://ds920plus:32400/web` (see "Remote access (Tailscale)"). On 2026-12-26 `ds920plus:5000` answered from the Mac at home, resolved to `100.122.54.92`; `ds920plus.local` did not answer (curl got no connection).
+
+On macOS, the browser needs Privacy & Security > Local Network turned on to reach LAN addresses; without it Chrome showed an error page for the NAS.
+
 ## Why the DS412+ was replaced
 
 The DS412+ failed to boot the DSM system partition. It looped on `error 13` (`err_patch`) during both Migration and Reinstallation, with a verified-good DSM 6.2.4 `.pat` file — pointing at failure of the internal flash (DOM) or RAM rather than a corrupt download. Before replacing the unit, all four drives were read through a SATA-to-USB dock on macOS and confirmed healthy: a consistent 4-disk RAID5 / SHR-1 ext4 array, all disks at the same event count (15931), none flagged faulty. The DSM 6.2.4 installer reported the volume as `Migratable`, so the data was intact and only the chassis was replaced.
